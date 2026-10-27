@@ -17,6 +17,7 @@ import '../domain/models/sync_control.dart';
 import '../domain/models/sync_summary.dart';
 import '../domain/watch_order.dart';
 import 'access_recovery.dart';
+import 'fetch/fetch_flow.dart';
 import 'fix_match_flow.dart';
 import 'library/continue_watching_panel.dart';
 import 'library/library_layout.dart';
@@ -179,6 +180,16 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
 
   /// The highest episode each show holds, for the airing rule.
   Map<int, int> _highestPresent = {};
+
+  /// The last snapshot and the hidden map it was read with, kept so a change
+  /// in the FETCH state (which is not in the snapshot) can recompute every
+  /// card's action without another read.
+  LibrarySnapshot? _snapshot;
+  Map<int, Set<int>> _hiddenForActions = const {};
+
+  /// Whether Fetch is set up (script approved + destination that is still a
+  /// library folder), read with each reload.
+  bool _fetchReady = false;
   bool _airingEnabled = true;
   bool _continueCollapsed = false;
   // Global homepage visibility toggles (persisted). Default visible; re-read
@@ -201,6 +212,12 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
     _services.scanning.addListener(_onScanningChanged);
     _services.scan.progress.addListener(_onScanningChanged);
     _services.unmatchedCount.addListener(_onScanningChanged);
+    // A fetch changes the header (spinner, title) and the cards' verbs
+    // (Fetching for the running episode, Scan once files arrive) — no
+    // reload needed, the snapshot has not changed.
+    _services.fetch.fetching.addListener(_onFetchingChanged);
+    _services.fetch.state.addListener(_onFetchChanged);
+    _services.fetch.arrivedUnscanned.addListener(_onFetchChanged);
     _reload();
     fireAndForget('homepage toggles', _loadHomepageToggles);
     fireAndForget('continue-collapsed setting', () async {
@@ -221,15 +238,39 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
   void _onScanningChanged() {
     if (!mounted) return;
     setState(() {});
-    // Folders changed while a scan ran: the rescan they need starts once the
-    // running one has ended — after this notification returns, since `end()`
-    // is still on the stack.
-    if (_rescanQueued && !_services.scanning.value) {
+    _runQueuedScan();
+  }
+
+  /// A fetch ended: the scan it held back (a Folders change, the report's own
+  /// "Scan and close", a Scan press) runs now.
+  void _onFetchingChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _runQueuedScan();
+  }
+
+  /// Folders changed while a scan ran, or a scan was asked for while a fetch
+  /// ran: the rescan they need starts once the running operation has ended —
+  /// after this notification returns, since `end()` is still on the stack.
+  void _runQueuedScan() {
+    if (_rescanQueued &&
+        !_services.scanning.value &&
+        !_services.fetching.value) {
       _rescanQueued = false;
       scheduleMicrotask(() {
         if (mounted) unawaited(_scan());
       });
     }
+  }
+
+  void _onFetchChanged() {
+    if (!mounted) return;
+    final snapshot = _snapshot;
+    if (snapshot == null) {
+      setState(() {});
+      return;
+    }
+    setState(() => _actions = _actionsFrom(snapshot, _hiddenForActions));
   }
 
   /// Set when Settings reported a folder added or removed while a scan was
@@ -242,6 +283,9 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
     _services.scanning.removeListener(_onScanningChanged);
     _services.scan.progress.removeListener(_onScanningChanged);
     _services.unmatchedCount.removeListener(_onScanningChanged);
+    _services.fetch.fetching.removeListener(_onFetchingChanged);
+    _services.fetch.state.removeListener(_onFetchChanged);
+    _services.fetch.arrivedUnscanned.removeListener(_onFetchChanged);
     _searchController.dispose();
     _gridScroll.dispose();
     super.dispose();
@@ -276,23 +320,35 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
     unawaited(
       () async {
         final snapshot = await _services.repository.snapshot();
-        final (missingEnabled, airingEnabled) = await (
+        final (missingEnabled, airingEnabled, fetchSettings, folders) = await (
           _services.settings.loadMissingEnabled(),
           _services.settings.loadAiringEnabled(),
+          _services.settings.loadFetchSettings(),
+          _services.repository.watchedFolders(),
         ).wait;
         if (!mounted || generation != _reloadGeneration) return;
         // Live for every header, not a push-time integer.
         _services.unmatchedCount.value = snapshot.unmatchedCount;
-        final stats = _statsFrom(
-          snapshot,
-          missingEnabled ? snapshot.hidden : const <int, Set<int>>{},
-          now: DateTime.now(),
-        );
+        final hidden = missingEnabled
+            ? snapshot.hidden
+            : const <int, Set<int>>{};
+        // Fetch is offered only with the placeholders feature on (its home
+        // on the show page is the ghost tile), a script approved, and a
+        // destination that is STILL a library folder — a removed one would
+        // be a place no scan looks.
+        _fetchReady =
+            missingEnabled &&
+            _services.fetch.available &&
+            fetchSettings.isReady &&
+            folders.any((f) => f.path == fetchSettings.destination);
+        _snapshot = snapshot;
+        _hiddenForActions = hidden;
+        final stats = _statsFrom(snapshot, hidden, now: DateTime.now());
         setState(() {
           _series = snapshot.series;
           _loadError = null;
           _continueEntries = snapshot.continueWatching;
-          _actions = stats.actions;
+          _actions = _actionsFrom(snapshot, hidden);
           _folderCount = snapshot.folderCount;
           _sourceFoldersBySeries = stats.folders;
           _downloadCounts = stats.counts;
@@ -316,16 +372,36 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
     );
   }
 
+  /// Each card's ONE action: the domain rule over the show's episodes, its
+  /// furthest-watched position, and the live fetch state. Recomputed when
+  /// the snapshot OR the fetch state changes.
+  Map<int, EpisodeAction?> _actionsFrom(
+    LibrarySnapshot snapshot,
+    Map<int, Set<int>> hidden,
+  ) {
+    final state = _services.fetch.state.value;
+    final arrived = _services.fetch.arrivedUnscanned.value;
+    return {
+      for (final s in snapshot.series)
+        s.seriesId: episodeActionFor(
+          series: s,
+          furthestWatched: snapshot.furthestWatched[s.seriesId],
+          present: snapshot.episodesBySeries[s.seriesId] ?? const <Episode>[],
+          hidden: hidden[s.seriesId] ?? const <int>{},
+          fetchReady: _fetchReady,
+          fetchState: state,
+          arrivedUnscanned: arrived[s.seriesId] ?? const <int>{},
+        ),
+    };
+  }
+
   /// Per-series stats for the grid, derived from the snapshot: the library
-  /// folders each show's sources occupy (for greying), the downloaded-episode
-  /// tally for the card's "⬇N of M +X" line, and each card's ONE action
-  /// (the domain rule over the show's episodes and its furthest-watched
-  /// position). Pure.
+  /// folders each show's sources occupy (for greying) and the downloaded-
+  /// episode tally for the card's "⬇N of M +X" line. Pure.
   static ({
     Map<int, Set<String>> folders,
     Map<int, DownloadTally> counts,
     Map<int, int> highest,
-    Map<int, EpisodeAction?> actions,
   })
   _statsFrom(
     LibrarySnapshot snapshot,
@@ -335,15 +411,8 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
     final folders = <int, Set<String>>{};
     final counts = <int, DownloadTally>{};
     final highest = <int, int>{};
-    final actions = <int, EpisodeAction?>{};
     for (final s in snapshot.series) {
       final eps = snapshot.episodesBySeries[s.seriesId] ?? const <Episode>[];
-      actions[s.seriesId] = episodeActionFor(
-        series: s,
-        furthestWatched: snapshot.furthestWatched[s.seriesId],
-        present: eps,
-        hidden: hidden[s.seriesId] ?? const <int>{},
-      );
       folders[s.seriesId] = {
         for (final e in eps)
           for (final src in e.sources) src.folderPath,
@@ -369,16 +438,12 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
         airedThrough: airedThrough,
       );
     }
-    return (
-      folders: folders,
-      counts: counts,
-      highest: highest,
-      actions: actions,
-    );
+    return (folders: folders, counts: counts, highest: highest);
   }
 
   /// A card's strip was pressed: dispatch on the verb. Continue and Next play
-  /// the episode in hand; the other verbs arrive with the Fetch feature.
+  /// the episode in hand; Fetch runs the user's script for the missing one;
+  /// Scan reads what arrived; Fetching is inert.
   Future<void> _onCardAction(EpisodeAction action, Series series) async {
     switch (action.verb) {
       case ActionVerb.resume:
@@ -386,7 +451,15 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
         final target = action.target;
         if (target != null) await _play(target, series);
       case ActionVerb.fetch:
+        await fetchEpisode(
+          context,
+          _services,
+          series: series,
+          episode: action.episode,
+          header: _header,
+        );
       case ActionVerb.scan:
+        await _scan();
       case ActionVerb.fetching:
         break;
     }
@@ -502,12 +575,28 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
         },
       );
 
+  /// Test hook: the page's own Scan, as the header tab fires it.
+  @visibleForTesting
+  Future<void> debugScan() => _scan();
+
   Future<void> _scan() async {
     // One scan at a time. The header disables Scan while one runs, but the
     // show page and the theater forward here too, and a second run over the
     // same database is refused by the fill path anyway — this just makes the
     // second tap a no-op instead of an error snackbar.
     if (_services.scanning.value) return;
+    // One library operation at a time. A scan asked for while a fetch runs
+    // (a Folders change, "Scan and close", the Scan tab) is QUEUED, never
+    // dropped — it starts the moment the fetch ends.
+    if (_services.fetching.value) {
+      _rescanQueued = true;
+      showNotice(
+        context,
+        'A fetch is running — the scan will start when it finishes.',
+        replace: true,
+      );
+      return;
+    }
     final cancellation = _services.scan.begin();
     try {
       // The mid-scan callback paints placeholders the instant they're written
@@ -538,6 +627,9 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
         replace: true,
         problem: result.problem,
       );
+      // A COMPLETED scan has read whatever a fetch left; a stopped one may
+      // not have, so the cards keep saying Scan.
+      if (!summary.cancelled) _services.fetch.markScanned();
       _reload();
     } catch (e, stack) {
       AppLog.error('Scan failed', error: e, stack: stack);
@@ -719,9 +811,12 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
   HeaderSpec buildHeaderSpec() => HeaderSpec(
     title: _services.scanning.value
         ? scanningTitle(_services.scan.progress.value)
+        : _services.fetching.value
+        ? fetchingTitle(_services.fetch.state.value)
         : 'Library',
     actions: AppActions(
       scanning: _services.scanning.value,
+      fetching: _services.fetching.value,
       unmatchedCount: _services.unmatchedCount.value,
       onUnmatched: _openUnmatched,
       onScan: _scan,

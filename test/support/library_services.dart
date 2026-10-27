@@ -1,6 +1,7 @@
 import 'package:anilocal/domain/folder_health.dart';
 import 'package:anilocal/domain/models/refresh_summary.dart';
 import 'package:anilocal/domain/models/source_descriptor.dart';
+import 'package:anilocal/domain/repositories/settings_repository.dart';
 import 'package:anilocal/domain/repositories/show_preferences_repository.dart';
 import 'package:anilocal/playback/playback_controller.dart';
 import 'package:anilocal/ui/fetch_control.dart';
@@ -33,6 +34,7 @@ LibraryServices testLibraryServices(
   String? Function(String)? categoryLabelOf,
   FakeFetchRunner? fetchRunner,
   FetchActions? fetchActions,
+  SettingsRepository settings = const FakeSettings(),
 }) {
   final missingN = missing ?? ValueNotifier<Set<String>>(const {});
   final deniedN = denied ?? ValueNotifier<List<String>>(const []);
@@ -49,7 +51,7 @@ LibraryServices testLibraryServices(
     watchOrder: repo,
     missingEpisodes: repo,
     showPreferences: NoPrefs(),
-    settings: const FakeSettings(),
+    settings: settings,
     playback: PlaybackController(resolver: repo),
     scan: scan,
     fetch: fetch,

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/sync_control.dart';
 
+import '../settings/settings_actions.dart' show kWaitForFetchTooltip;
 import '../theme/xp_tokens.dart';
 import '../theme/xp_widgets.dart';
 
@@ -19,6 +20,7 @@ class HeaderActionsBar extends StatelessWidget {
     this.progress,
     this.onStopScan,
     this.canScan = true,
+    this.fetching = false,
     required this.unmatchedCount,
     required this.onUnmatched,
     required this.onScan,
@@ -35,6 +37,9 @@ class HeaderActionsBar extends StatelessWidget {
 
   /// See `AppActions.canScan`.
   final bool canScan;
+
+  /// See `AppActions.fetching`: the spinner shows and Scan waits.
+  final bool fetching;
   final int unmatchedCount;
   final VoidCallback onUnmatched;
   final Future<void> Function() onScan;
@@ -53,7 +58,7 @@ class HeaderActionsBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (scanning) ...[
+        if (scanning || fetching) ...[
           const Center(
             child: SizedBox(
               width: 14,
@@ -86,11 +91,13 @@ class HeaderActionsBar extends StatelessWidget {
           XpTitleTab(
             icon: Icons.sync,
             label: 'Scan',
-            tooltip: canScan
+            tooltip: fetching
+                ? kWaitForFetchTooltip
+                : canScan
                 ? 'Scan library folders'
                 : 'Add a folder first (Settings › Folders)',
             showLabel: showLabel,
-            onPressed: canScan ? onScan : null,
+            onPressed: canScan && !fetching ? onScan : null,
           ),
         if (unmatchedCount > 0)
           XpTitleTab(

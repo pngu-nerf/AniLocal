@@ -285,6 +285,7 @@ class _TitleBar extends StatelessWidget {
       :final progress,
       :final onStopScan,
       :final canScan,
+      :final fetching,
     ) =>
       HeaderActionsBar(
         scanning: scanning,
@@ -295,6 +296,7 @@ class _TitleBar extends StatelessWidget {
         progress: progress,
         onStopScan: onStopScan,
         canScan: canScan,
+        fetching: fetching,
       ),
   };
 }

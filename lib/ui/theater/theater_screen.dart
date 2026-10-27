@@ -106,6 +106,9 @@ class _TheaterScreenState extends State<TheaterScreen> with HeaderPublisher {
     widget.services.scanning.addListener(_onScanningChanged);
     widget.services.scan.progress.addListener(_onScanningChanged);
     widget.services.unmatchedCount.addListener(_onScanningChanged);
+    // A fetch's state reaches this header too (spinner + title); republish
+    // only — a fetch changes nothing this page shows.
+    widget.services.fetch.state.addListener(_onFetchChanged);
     // The player is the ONLY place fullscreen has an exit (⛶ / Escape), so it
     // is the only place the window is allowed to enter it. Scoped to exactly
     // this screen's lifetime; the runner force-exits when it goes away.
@@ -119,6 +122,7 @@ class _TheaterScreenState extends State<TheaterScreen> with HeaderPublisher {
     widget.services.scanning.removeListener(_onScanningChanged);
     widget.services.scan.progress.removeListener(_onScanningChanged);
     widget.services.unmatchedCount.removeListener(_onScanningChanged);
+    widget.services.fetch.state.removeListener(_onFetchChanged);
     _scanReload?.cancel();
     WindowChrome.fullscreen.removeListener(_onWindowFullscreenChanged);
     unawaited(WindowChrome.setFullscreenAllowed(false));
@@ -247,13 +251,20 @@ class _TheaterScreenState extends State<TheaterScreen> with HeaderPublisher {
     unawaited(_loadEpisodes());
   }
 
+  void _onFetchChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   HeaderSpec buildHeaderSpec() => HeaderSpec(
     title: widget.services.scanning.value
         ? scanningTitle(widget.services.scan.progress.value)
+        : widget.services.fetching.value
+        ? fetchingTitle(widget.services.fetch.state.value)
         : _series.displayTitle,
     actions: AppActions(
       scanning: widget.services.scanning.value,
+      fetching: widget.services.fetching.value,
       unmatchedCount: widget.services.unmatchedCount.value,
       onScan: widget.header.onScan,
       // Leave the player FIRST: the Unmatched page must not open on top of a

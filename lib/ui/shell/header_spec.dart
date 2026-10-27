@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../domain/models/fetch_state.dart';
 import '../../domain/models/sync_control.dart';
 
 /// What a page wants the ONE hoisted header to show while it is the top route.
@@ -39,6 +40,18 @@ String scanningTitle(SyncProgress? progress) {
     return '$label…';
   }
   return '$label ${progress.done}/${progress.total}';
+}
+
+/// The readout line while a Fetch script runs — the twin of [scanningTitle]:
+/// which episode, and the script's own status word when it gave one.
+String fetchingTitle(FetchState state) {
+  if (state is! FetchRunning) return 'Fetching…';
+  final status = state.status;
+  final progress = state.progress;
+  final head = state.dryRun ? 'Test run' : 'Fetching Ep ${state.episode}';
+  if (status != null) return '$head · $status';
+  if (progress != null) return '$head · $progress%';
+  return '$head…';
 }
 
 class HeaderSpec extends Equatable {
@@ -88,10 +101,16 @@ class AppActions extends HeaderActions {
     this.progress,
     this.onStopScan,
     this.canScan = true,
+    this.fetching = false,
   });
 
   final bool scanning;
   final int unmatchedCount;
+
+  /// True while a Fetch script runs: the spinner shows, and Scan is disabled
+  /// with the fetch's own wait sentence (one library operation at a time).
+  /// Defaults to false so a page without Fetch publishes as before.
+  final bool fetching;
 
   /// False when there is nothing to scan (no folders yet): the tab reads
   /// disabled and says to add a folder first, instead of running a scan of
@@ -118,6 +137,7 @@ class AppActions extends HeaderActions {
     progress?.phase,
     onStopScan,
     canScan,
+    fetching,
     // Callbacks are stable method tear-offs on the page's State, so they
     // participate in equality without defeating it.
     onScan,

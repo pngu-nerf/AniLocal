@@ -19,16 +19,22 @@ import '../widgets/multi_select_list.dart';
 Widget _ghostBadge(int number) =>
     EpisodeNumberBadge(number: number, ghost: true);
 
-/// A single missing episode (a ghost). Three-dots → "Hide missing episode".
+/// A single missing episode (a ghost). Three-dots → "Hide missing episode",
+/// and "Fetch this episode" when a Fetch script is ready ([onFetch] set).
 class MissingSingleTile extends StatelessWidget {
   const MissingSingleTile({
     super.key,
     required this.number,
     required this.onHide,
+    this.onFetch,
   });
 
   final int number;
   final VoidCallback onHide;
+
+  /// Runs the user's Fetch script for this episode. Null = no script is
+  /// ready, and the item is ABSENT (actions fail absent).
+  final VoidCallback? onFetch;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -59,6 +65,11 @@ class MissingSingleTile extends StatelessWidget {
         const SizedBox(width: Xp.spaceXs),
         _TileMenu(
           items: [
+            if (onFetch case final fetch?)
+              MenuItemButton(
+                onPressed: fetch,
+                child: const Text('Fetch this episode'),
+              ),
             MenuItemButton(
               onPressed: onHide,
               child: const Text('Hide missing episode'),

@@ -23,7 +23,14 @@ that answers nothing. `docs/runtime-walkthrough.md` is the human half.
   other library folders and `~/.ssh` read-only). AniLocal passes the facts
   about one episode (`docs/fetch-script.md`) and runs your program; it names
   no source and runs nothing unless you press Fetch. A **Test run** button
-  runs the script dry. The Fetch buttons themselves land in the next slice.
+  runs the script dry. **Fetch** appears where the next episode is missing:
+  on the show card's strip (where "Next: Ep N" sits when the episode is
+  here), on the ghost tile's menu, and on the show page's header button,
+  with Cancel beside it while it runs. Afterwards a report lists every file
+  that arrived — flagged loudly when it is not video or subtitles — with
+  Reveal and Delete, and offers "Scan and close". Until that scan runs, the
+  card says **Scan**, never a second Fetch. Scanning and fetching wait for
+  each other; a scan asked for mid-fetch starts when the fetch ends.
 - **One rule for a show's action button.** The card's "Next: Ep N" strip and
   the show page's header button now come from one function over the same
   facts, and "where you are" comes from the watch rows rather than the files

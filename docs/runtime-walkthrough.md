@@ -411,6 +411,50 @@ aside first if you want it back).
 
 ---
 
+## N. Fetching an episode (a script of your own)
+
+Needs a script. The one in `docs/fetch-script.md` copies from a NAS over SSH; for
+this walk a two-line script that writes an empty `.mkv` into `$ANILOCAL_DESTINATION`
+(read it from `$1`'s JSON) and prints `anilocal: status hello` is enough.
+
+- **N1.** Settings › **Scripts** › **Choose…** → pick the script → the approval
+  dialog shows its text, "This script asks for:" and the warning; **Cancel** writes
+  nothing. Choose again → **Approve and pin** → Status says "Approved and pinned."
+  and the folder list fills (destination rw, the script's home rw, other library
+  folders r, `~/.ssh` r).
+- **N2.** Pick a **Fetch into** folder. Edit the script file (add a comment) →
+  reopen Settings › Scripts → Status says "Changed since approval — review it";
+  **Review…** → approve again.
+- **N3.** **Test run** → the Last run section shows the exit code, what arrived, the
+  script's output under the "may include passwords" line. The header spun while it
+  ran and said "Test run…".
+- **N4.** On the library, a show you have watched to episode N with N+1 missing →
+  the card's strip says **Fetch: Ep N+1**. Press it → the header says "Fetching Ep
+  N+1 · hello", Scan is disabled with "Wait for the fetch to finish" → the report:
+  the run line, the arrived file with Reveal and Delete, the output. **Close without
+  scanning** → the strip says **Scan**, not Fetch. Press it → after the scan the
+  episode is in the library and the strip is **Next: Ep N+1**.
+- **N5.** Same from the show page: the ghost tile's ⋯ menu has **Fetch this
+  episode**; the header button says **Fetch: Episode N+1** and, while it runs,
+  **Cancel** sits beside it. Cancel → the report says "Cancelled".
+- **N6.** A script that writes `notes.txt` beside the video → the report opens with a
+  red banner "1 file(s) arrived that are not video or subtitles" and the row says
+  "not a video". Settings › Scripts › **Mute non-video warnings** → no banner, the
+  row still says what it is. Delete the file from the report (confirm shows its full
+  path and size).
+- **N7.** Start a fetch, then press the header's **Scan** → "A fetch is running — the
+  scan will start when it finishes." → when the fetch ends the scan runs by itself.
+  During a fetch, Settings › Folders Remove and Maintenance's two Resets are
+  disabled with the fetch sentence.
+- **N8.** Fullscreen player, then unplug the destination drive mid-fetch (or point
+  the destination at a USB stick and pull it) → within the monitor's poll the fetch
+  stops and "The destination is not connected" asks Stop / Retry — over the
+  fullscreen player, Escape dismisses it first.
+- **N9.** Start a fetch with a script that sleeps, then ⌘Q → the app quits within
+  two seconds; the script's process is gone (`ps`).
+- **N10.** Settings › Maintenance › **Reset settings** → the confirm names the
+  script path; afterwards Scripts shows "None chosen" and no card offers Fetch.
+
 ## What to send back
 
 The step numbers that did not match, with the words on screen and, where it

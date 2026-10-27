@@ -16,6 +16,7 @@ import '../domain/models/series.dart';
 import '../domain/paths.dart' show basenameOf;
 import '../domain/watch_order.dart';
 import 'access_recovery.dart' show kFilesAndFoldersPath;
+import 'fetch/fetch_flow.dart';
 import 'fix_match_flow.dart';
 import 'library/library_search_bar.dart';
 import 'library_services.dart';
@@ -105,8 +106,12 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   /// Which tab of the episode area is showing (false = Episodes, true = Hidden).
   bool _viewingHidden = false;
 
-  /// This show's one action (Continue / Next / …) from the shared rule.
+  /// This show's one action (Continue / Next / Fetch / …) from the shared
+  /// rule, over the inputs below — kept so a fetch-state change recomputes
+  /// it without a reload.
   EpisodeAction? _action;
+  int? _furthest;
+  bool _fetchReady = false;
 
   /// Bundles currently expanded inline into a per-episode hide checklist, keyed
   /// by the bundle's first episode number.
@@ -133,8 +138,30 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     _services.unmatchedCount.addListener(_onScanningChanged);
     _services.missingFolderPaths.addListener(_onFolderHealthChanged);
     _services.accessIssues.addListener(_onFolderHealthChanged);
+    // A fetch's state reaches the header (spinner, title) and this show's
+    // action (Fetching for the running episode, Scan once files arrive) —
+    // republish and recompute, never a full reload per progress event.
+    _services.fetch.state.addListener(_onFetchChanged);
+    _services.fetch.arrivedUnscanned.addListener(_onFetchChanged);
     unawaited(_reload());
   }
+
+  void _onFetchChanged() {
+    if (!mounted) return;
+    setState(() => _action = _actionFor(_series ?? widget.series));
+  }
+
+  EpisodeAction? _actionFor(Series series) => episodeActionFor(
+    series: series,
+    furthestWatched: _furthest,
+    present: _episodes,
+    hidden: _hidden,
+    fetchReady: _fetchReady,
+    fetchState: _services.fetch.state.value,
+    arrivedUnscanned:
+        _services.fetch.arrivedUnscanned.value[widget.series.seriesId] ??
+        const <int>{},
+  );
 
   /// A drive plugged in or a permission granted reaches this page without a
   /// reload: the banner and the gating follow the shared folder health.
@@ -149,6 +176,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     _services.unmatchedCount.removeListener(_onScanningChanged);
     _services.missingFolderPaths.removeListener(_onFolderHealthChanged);
     _services.accessIssues.removeListener(_onFolderHealthChanged);
+    _services.fetch.state.removeListener(_onFetchChanged);
+    _services.fetch.arrivedUnscanned.removeListener(_onFetchChanged);
     _scanReload?.cancel();
     _scroll.dispose();
     _searchController.dispose();
@@ -189,16 +218,33 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       // exist, only whether gaps are surfaced — so they wait together instead
       // of one after the other. `hiddenEpisodes` below is NOT parallelised with
       // them: it genuinely depends on `enabled`.
-      final (enabled, eps, series, airingEnabled, furthest) = await (
+      final (
+        enabled,
+        eps,
+        series,
+        airingEnabled,
+        furthest,
+        fetchSettings,
+      ) = await (
         _services.settings.loadMissingEnabled(),
         _services.repository.episodesFor(widget.series.seriesId),
         // LIVE: the show itself, not the push-time snapshot.
         _services.repository.seriesById(widget.series.seriesId),
         _services.settings.loadAiringEnabled(),
-        // From the watch rows, which outlive a deleted file — the card uses
-        // the same fact from the snapshot.
+        // From the watch rows, which outlive a deleted file — the card
+        // uses the same fact from the snapshot.
         _services.watchOrder.furthestWatched(widget.series.seriesId),
+        _services.settings.loadFetchSettings(),
       ).wait;
+      // Fetch needs the placeholders feature (its tile), an approved script
+      // and a destination that is still a library folder.
+      final fetchReady =
+          enabled &&
+          _services.fetch.available &&
+          fetchSettings.isReady &&
+          (await _services.repository.watchedFolders()).any(
+            (f) => f.path == fetchSettings.destination,
+          );
       // The feature never applies to a not-yet-identified placeholder (no
       // episode count, synthetic negative id) — treat it as nothing hidden.
       final hidden = (!enabled || (series?.pending ?? widget.series.pending))
@@ -226,14 +272,11 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         _bundleSelection.clear();
         _hiddenSelection = {};
         if (hidden.isEmpty) _viewingHidden = false;
+        _furthest = furthest;
+        _fetchReady = fetchReady;
         // The ONE action rule, over the list already in hand — the same
         // function the library applies to every card from its snapshot.
-        _action = episodeActionFor(
-          series: series ?? widget.series,
-          furthestWatched: furthest,
-          present: eps,
-          hidden: hidden,
-        );
+        _action = _actionFor(series ?? widget.series);
       });
     } catch (e, stack) {
       // Don't hang on the spinner — surface an error state with retry, and
@@ -344,6 +387,19 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   /// this screen's data. No local spinner beyond the shared header one.
   Future<void> _scan() async {
     await widget.header.onScan();
+    if (mounted) await _reload();
+  }
+
+  /// Fetch one missing episode of this show through the ONE flow; the report's
+  /// "Scan and close" runs the home-provided scan, and the page reloads after.
+  Future<void> _fetch(int episode) async {
+    await fetchEpisode(
+      context,
+      _services,
+      series: _series ?? widget.series,
+      episode: episode,
+      header: widget.header,
+    );
     if (mounted) await _reload();
   }
 
@@ -640,9 +696,12 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         ? 'Not in library'
         : _services.scanning.value
         ? scanningTitle(_services.scan.progress.value)
+        : _services.fetching.value
+        ? fetchingTitle(_services.fetch.state.value)
         : _series!.displayTitle,
     actions: AppActions(
       scanning: _services.scanning.value,
+      fetching: _services.fetching.value,
       unmatchedCount: _services.unmatchedCount.value,
       onScan: _scan,
       onUnmatched: () => unawaited(_openUnmatched()),
@@ -933,20 +992,30 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         ),
         const SizedBox(height: Xp.spaceL),
         if (_action case final action? when ready)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: XpButton(
-              icon: EpisodeActionLabel.icon(action.verb),
-              label: EpisodeActionLabel.long(action),
-              // Continue and Next play the episode in hand; the other verbs
-              // arrive with the Fetch feature and show no button yet.
-              onPressed: switch (action.verb) {
-                ActionVerb.resume || ActionVerb.next
-                    when action.target != null =>
-                  () => _play(action.target!),
-                _ => null,
-              },
-            ),
+          Row(
+            children: [
+              XpButton(
+                icon: EpisodeActionLabel.icon(action.verb),
+                label: EpisodeActionLabel.long(action),
+                onPressed: switch (action.verb) {
+                  ActionVerb.resume || ActionVerb.next
+                      when action.target != null =>
+                    () => _play(action.target!),
+                  ActionVerb.fetch => () => unawaited(_fetch(action.episode)),
+                  ActionVerb.scan => () => unawaited(_scan()),
+                  _ => null,
+                },
+              ),
+              // A fetch for THIS show is running: the one place to stop it.
+              if (action.verb == ActionVerb.fetching) ...[
+                const SizedBox(width: Xp.spaceS),
+                XpButton(
+                  icon: Icons.stop,
+                  label: 'Cancel',
+                  onPressed: _services.fetch.cancel,
+                ),
+              ],
+            ],
           ),
         const SizedBox(height: Xp.spaceM),
         // Episodes header + Episodes/Hidden tab toggle.
@@ -1072,6 +1141,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     MissingSingleRow(:final number) => MissingSingleTile(
       number: number,
       onHide: () => unawaited(_hide([number])),
+      onFetch: _fetchReady && !_services.fetching.value
+          ? () => unawaited(_fetch(number))
+          : null,
     ),
     MissingBundleRow() => MissingBundleTile(
       bundle: row,
