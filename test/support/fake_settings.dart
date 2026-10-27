@@ -1,3 +1,5 @@
+import 'package:anilocal/domain/models/fence_rule.dart';
+import 'package:anilocal/domain/models/fetch_settings.dart';
 import 'package:anilocal/domain/models/skip_mode.dart';
 import 'package:anilocal/domain/models/source_preference.dart';
 import 'package:anilocal/domain/repositories/settings_repository.dart';
@@ -90,6 +92,19 @@ class FakeSettings implements SettingsRepository {
   Future<double> loadPanelWidth() async => 300;
   @override
   Future<void> setPanelWidth(double width) async {}
+
+  @override
+  Future<FetchSettings> loadFetchSettings() async => FetchSettings.defaults;
+  @override
+  Future<void> setFetchScript(String? path, {String? approvedHash}) async {}
+  @override
+  Future<void> setFetchDestination(String? path) async {}
+  @override
+  Future<void> setFetchAllowList(List<FenceRule> rules) async {}
+  @override
+  Future<void> setFetchFenceEnabled(bool enabled) async {}
+  @override
+  Future<void> setFetchMuteNonVideo(bool mute) async {}
 
   @override
   Future<void> resetToDefaults() async {}

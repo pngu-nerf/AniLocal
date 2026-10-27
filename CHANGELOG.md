@@ -12,6 +12,24 @@ ten times the reference one, a drive that unplugs, a quit mid-scan, a network
 that answers nothing. `docs/runtime-walkthrough.md` is the human half.
 
 ### Added
+- **Fetch (slice 1 of 3): a script of your own fetches a missing episode.**
+  Settings has an eighth tab, **Scripts**, right after Folders: choose a
+  script, review its text and what its header asks for, approve it — it is
+  pinned by hash, and a changed file drops back to unapproved — pick the
+  library folder it fetches into, and see what its last run printed (once,
+  here; never in the log). On macOS the script runs inside a **fence**: an
+  OS restriction that refuses reads and writes outside the folders you list
+  (defaults: the destination and the script's own folder read-write, your
+  other library folders and `~/.ssh` read-only). AniLocal passes the facts
+  about one episode (`docs/fetch-script.md`) and runs your program; it names
+  no source and runs nothing unless you press Fetch. A **Test run** button
+  runs the script dry. The Fetch buttons themselves land in the next slice.
+- **One rule for a show's action button.** The card's "Next: Ep N" strip and
+  the show page's header button now come from one function over the same
+  facts, and "where you are" comes from the watch rows rather than the files
+  present — so a show whose watched episodes you deleted still knows its
+  next, and a show you are mid-way through episode 1 of offers **Continue**
+  instead of nothing.
 - **⌘, opens Settings** from every page, and the menu bar's AniLocal ›
   Settings… item does the same — it was a "Preferences…" entry with nothing
   behind it, which beeped. Each page's own post-close behaviour runs, exactly

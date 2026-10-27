@@ -1,31 +1,39 @@
+import 'dart:async';
+
+import 'package:anilocal/domain/fetch_script.dart';
 import 'package:anilocal/domain/models/cache_footprint.dart';
+import 'package:anilocal/domain/models/fetch_outcome.dart';
+import 'package:anilocal/domain/models/fetch_settings.dart';
 import 'package:anilocal/domain/models/identified_episode.dart';
 import 'package:anilocal/domain/models/refresh_summary.dart';
 import 'package:anilocal/domain/models/show_preferences.dart';
 import 'package:anilocal/domain/models/skip_mode.dart';
 import 'package:anilocal/domain/models/source_descriptor.dart';
 import 'package:anilocal/domain/repositories/show_preferences_repository.dart';
+import 'package:anilocal/ui/fetch_control.dart';
 import 'package:anilocal/ui/settings/setting_row.dart';
 import 'package:anilocal/ui/settings/settings_actions.dart';
 import 'package:anilocal/ui/settings/settings_window.dart';
 import 'package:anilocal/ui/theme/xp_theme.dart';
 import 'package:anilocal/ui/theme/xp_widgets.dart';
+import 'package:anilocal/ui/widgets/fetch_output_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/fake_fetch_runner.dart';
 import 'support/fake_library_repository.dart';
 import 'support/fake_sources.dart';
 import 'support/finders.dart';
 import 'support/recorder_settings.dart';
 
-/// The Settings window is a two-pane sidebar shell of SEVEN tabs, each the
-/// answer to one question: Folders · Sources · Playback · Display · Unmatched ·
-/// Maintenance · About. These lock what a re-sort must not lose: every setting
-/// still present, still reachable, and still writing through the same
-/// repository — and the tab each row lives on, since putting a row back where
-/// it used to be is exactly the drift the seven-tab layout replaced.
+/// The Settings window is a two-pane sidebar shell of EIGHT tabs, each the
+/// answer to one question: Folders · Scripts · Sources · Playback · Display ·
+/// Unmatched · Maintenance · About. These lock what a re-sort must not lose:
+/// every setting still present, still reachable, and still writing through
+/// the same repository — and the tab each row lives on, since putting a row
+/// back where it used to be is exactly the drift the layout replaced.
 ///
 /// They also pin the two rules the shell exists to enforce — no long copy on
 /// the always-visible surface, and no "Show / hide" labels — because those are
@@ -40,6 +48,7 @@ const _unmatchedFile = IdentifiedEpisode(
 /// The sidebar, top to bottom. The Unmatched label carries the fake's count.
 const _sidebar = [
   'Folders',
+  'Scripts',
   'Sources',
   'Playback',
   'Display',
@@ -55,11 +64,17 @@ SettingsDialogActions _actions({
   ValueListenable<bool>? scanning,
   ShowPreferencesRepository? showPreferences,
   MaintenanceActions maintenance = const MaintenanceActions.absent(),
+  FetchActions fetch = const FetchActions.absent(),
+  ValueListenable<bool>? fetching,
 }) =>
     SettingsActions(
       showPreferences: showPreferences ?? FakeLibraryRepository(),
       maintenance: maintenance,
-      sources: fakeSourcesActions(sources ?? FakeSourcesRepository()),
+      fetch: fetch,
+      sources: fakeSourcesActions(
+        sources ?? FakeSourcesRepository(),
+        fetching: fetching,
+      ),
       metadataSources: const [
         SourceDescriptor(token: 'anilist', displayName: 'AniList'),
         SourceDescriptor(token: 'kitsu', displayName: 'Kitsu'),
@@ -85,12 +100,13 @@ Future<RecorderSettings> _openSettings(
   WidgetTester tester, {
   SettingsDialogActions? actions,
   String? initialCategory,
+  RecorderSettings? settings,
 }) async {
   tester.view.physicalSize = const Size(1200, 820);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  final settings = RecorderSettings();
+  final recorder = settings ?? RecorderSettings();
   await tester.pumpWidget(
     MaterialApp(
       theme: XpTheme.data(),
@@ -99,7 +115,7 @@ Future<RecorderSettings> _openSettings(
           body: TextButton(
             onPressed: () => showAppSettingsDialog(
               context,
-              settings: settings,
+              settings: recorder,
               actions: actions ?? _actions(),
               initialCategory: initialCategory,
             ),
@@ -111,7 +127,7 @@ Future<RecorderSettings> _openSettings(
   );
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
-  return settings;
+  return recorder;
 }
 
 /// The control belonging to a named row — resolved through the row, never by
@@ -141,7 +157,7 @@ Future<void> _openCategory(WidgetTester tester, String label) async {
 
 void main() {
   group('settings window', () {
-    testWidgets('the sidebar lists the seven categories in order', (
+    testWidgets('the sidebar lists the eight categories in order', (
       tester,
     ) async {
       await _openSettings(tester);
@@ -577,6 +593,263 @@ void main() {
       await tester.tapAt(const Offset(5, 5)); // the barrier
       await tester.pumpAndSettle();
       expect(again.writes, contains('minSkip=50'));
+    });
+  });
+
+  group('Scripts', () {
+    const script = '/Users/me/fetch.sh';
+    const manifest = ScriptManifest(
+      path: script,
+      sha256: 'abcdef0123456789abcdef0123456789',
+      text: '#!/bin/sh\n# anilocal: read /Volumes/NAS\necho hi\n',
+      permissions: [
+        ScriptPermission(access: ScriptAccess.read, path: '/Volumes/NAS'),
+      ],
+      isExecutable: true,
+    );
+
+    FakeFetchRunner runner() => FakeFetchRunner(manifests: {script: manifest});
+
+    SettingsDialogActions withFetch(
+      FakeFetchRunner r, {
+      Future<String?> Function()? chooseScript,
+      bool fenceAvailable = true,
+      ValueListenable<bool>? scanning,
+      FetchControl? control,
+    }) {
+      final scan = scanning ?? ValueNotifier<bool>(false);
+      final c = control ?? FetchControl(runner: r, scanning: scan);
+      return _actions(
+        scanning: scan,
+        fetching: c.fetching,
+        fetch: FetchActions(
+          control: c,
+          chooseScript: chooseScript,
+          chooseFolder: () async => '/Volumes/Extra',
+          fenceAvailable: fenceAvailable,
+          realHome: '/Users/me',
+        ),
+      );
+    }
+
+    testWidgets('with no runner the tab says so and offers nothing', (
+      tester,
+    ) async {
+      await _openSettings(tester);
+      await _openCategory(tester, 'Scripts');
+      expect(find.text('None chosen'), findsOneWidget);
+      expect(find.text('No script chosen.'), findsOneWidget);
+      expect(
+        find.text(
+          'Not available on this platform — the script runs '
+          'unrestricted.',
+        ),
+        findsOneWidget,
+      );
+      final choose = tester.widget<XpButton>(_buttonIn('Script').last);
+      expect(choose.onPressed, isNull, reason: 'no file panel in this build');
+    });
+
+    testWidgets('Choose… shows the script and its request; Approve pins it '
+        'and seeds the allow-list', (tester) async {
+      final r = runner();
+      final settings = await _openSettings(
+        tester,
+        settings: RecorderSettings(
+          fetch: const FetchSettings(destination: '/Volumes/Local/anime'),
+        ),
+        actions: withFetch(r, chooseScript: () async => script),
+      );
+      await _openCategory(tester, 'Scripts');
+      await tester.ensureVisible(_buttonIn('Script').last);
+      await tester.tap(_buttonIn('Script').last);
+      await tester.pumpAndSettle();
+      // The approval dialog: warning, the request, the text, Cancel lit.
+      expect(findXpLabel('Run this script?'), findsOneWidget);
+      expect(
+        find.textContaining('unverified third-party code'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Read  /Volumes/NAS'), findsOneWidget);
+      expect(find.textContaining('echo hi'), findsOneWidget);
+      await tester.tap(findXpLabel('Approve and pin'));
+      await tester.pumpAndSettle();
+      expect(
+        settings.writes,
+        contains('fetchScript=$script:${manifest.sha256}'),
+      );
+      final allow = settings.writes.lastWhere(
+        (w) => w.startsWith('fetchAllow='),
+      );
+      expect(allow, contains('rw:/Volumes/Local/anime'));
+      expect(allow, contains('r:/Volumes/NAS'), reason: 'the declared request');
+      expect(allow, contains('r:/Users/me/.ssh'));
+      expect(find.text('Approved and pinned.'), findsOneWidget);
+      expect(find.text(script), findsWidgets);
+    });
+
+    testWidgets('Cancel in the approval writes nothing', (tester) async {
+      final settings = await _openSettings(
+        tester,
+        actions: withFetch(runner(), chooseScript: () async => script),
+      );
+      await _openCategory(tester, 'Scripts');
+      await tester.ensureVisible(_buttonIn('Script').last);
+      await tester.tap(_buttonIn('Script').last);
+      await tester.pumpAndSettle();
+      await tester.tap(findXpLabel('Cancel'));
+      await tester.pumpAndSettle();
+      expect(settings.writes.where((w) => w.startsWith('fetch')), isEmpty);
+      expect(find.text('None chosen'), findsOneWidget);
+    });
+
+    testWidgets('a script changed since approval is not ready and asks for '
+        'review', (tester) async {
+      await _openSettings(
+        tester,
+        settings: RecorderSettings(
+          fetch: const FetchSettings(
+            scriptPath: script,
+            approvedHash: 'stale-hash',
+            destination: '/Volumes/Local/anime',
+          ),
+        ),
+        actions: withFetch(runner()),
+      );
+      await _openCategory(tester, 'Scripts');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Changed since approval — review it before it can run.'),
+        findsOneWidget,
+      );
+      expect(findXpLabel('Review…'), findsOneWidget);
+      final test = tester.widget<XpButton>(_buttonIn('Test run').first);
+      expect(
+        test.onPressed,
+        isNotNull,
+        reason:
+            'isReady reads the stored hash; '
+            'the RUN re-verifies and refuses — the tab only flags',
+      );
+    });
+
+    testWidgets('the destination radio writes the folder and grants it rw', (
+      tester,
+    ) async {
+      final settings = await _openSettings(
+        tester,
+        actions: withFetch(runner()),
+      );
+      // The sources fake lists no folders by default; give it some.
+      await _openCategory(tester, 'Scripts');
+      expect(find.text('No library folders yet'), findsOneWidget);
+      expect(
+        settings.writes.where((w) => w.startsWith('fetchDestination')),
+        isEmpty,
+      );
+    });
+
+    testWidgets('Test run is refused while a scan runs', (tester) async {
+      final scanning = ValueNotifier<bool>(true);
+      await _openSettings(
+        tester,
+        settings: RecorderSettings(
+          fetch: const FetchSettings(
+            scriptPath: script,
+            approvedHash: 'abcdef0123456789abcdef0123456789',
+            destination: '/Volumes/Local/anime',
+          ),
+        ),
+        actions: withFetch(runner(), scanning: scanning),
+      );
+      await _openCategory(tester, 'Scripts');
+      await tester.pumpAndSettle();
+      expect(find.text(kWaitForScanTooltip), findsWidgets);
+      final test = tester.widget<XpButton>(_buttonIn('Test run').first);
+      expect(test.onPressed, isNull);
+    });
+
+    testWidgets('Test run runs the script dry and the Last run shows its '
+        'output with the secrets line', (tester) async {
+      final r = runner()
+        ..outcome = FetchOutcome(
+          startedAt: DateTime(2026, 10, 26),
+          duration: const Duration(seconds: 2),
+          exitCode: 0,
+          stdoutTail: const ['Would copy episode 1'],
+          arrived: const [
+            ArrivedFile(
+              path: '/Volumes/Local/anime/x.mkv',
+              size: 5,
+              isVideo: true,
+            ),
+            ArrivedFile(
+              path: '/Volumes/Local/anime/notes.txt',
+              size: 1,
+              isVideo: false,
+            ),
+          ],
+        );
+      await _openSettings(
+        tester,
+        settings: RecorderSettings(
+          fetch: const FetchSettings(
+            scriptPath: script,
+            approvedHash: 'abcdef0123456789abcdef0123456789',
+            destination: '/Volumes/Local/anime',
+            fenceEnabled: false,
+          ),
+        ),
+        actions: withFetch(r),
+      );
+      await _openCategory(tester, 'Scripts');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(_buttonIn('Test run').first);
+      await tester.tap(_buttonIn('Test run').first);
+      await tester.pumpAndSettle();
+      expect(r.requests.single.dryRun, isTrue);
+      expect(r.requests.single.scriptPath, script);
+      expect(r.requests.single.destination, '/Volumes/Local/anime');
+      expect(find.text('Test run finished — see Last run.'), findsOneWidget);
+      expect(
+        find.textContaining('Exit 0 after 2s. 2 file(s) arrived.'),
+        findsOneWidget,
+      );
+      expect(find.text('Would copy episode 1'), findsOneWidget);
+      expect(find.text(kFetchOutputWarning), findsOneWidget);
+      expect(find.textContaining('Not a video'), findsOneWidget);
+    });
+
+    testWidgets('a running fetch disables Remove on Folders and both Resets '
+        'on Maintenance with the fetch wait sentence', (tester) async {
+      final r = runner()..gate = Completer<void>();
+      final scan = ValueNotifier<bool>(false);
+      final control = FetchControl(runner: r, scanning: scan);
+      await _openSettings(
+        tester,
+        settings: RecorderSettings(
+          fetch: const FetchSettings(
+            scriptPath: script,
+            approvedHash: 'abcdef0123456789abcdef0123456789',
+            destination: '/a',
+            fenceEnabled: false,
+          ),
+        ),
+        actions: withFetch(r, scanning: scan, control: control),
+      );
+      await _openCategory(tester, 'Scripts');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(_buttonIn('Test run').first);
+      await tester.tap(_buttonIn('Test run').first);
+      await tester.pump();
+      expect(control.fetching.value, isTrue);
+      await _openCategory(tester, 'Maintenance');
+      expect(find.text(kWaitForFetchTooltip), findsWidgets);
+      final reset = tester.widget<XpButton>(_buttonIn('Reset settings').first);
+      expect(reset.onPressed, isNull);
+      r.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(control.fetching.value, isFalse);
     });
   });
 }

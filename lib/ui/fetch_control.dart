@@ -1,0 +1,138 @@
+import 'package:flutter/foundation.dart';
+
+import '../domain/fetch_cancellation.dart';
+import '../domain/fetch_protocol.dart';
+import '../domain/fetch_runner.dart';
+import '../domain/models/fetch_outcome.dart';
+import '../domain/models/fetch_report.dart';
+import '../domain/models/fetch_request.dart';
+import '../domain/models/fetch_state.dart';
+
+/// The one place the UI holds "a fetch is running" — the mirror of
+/// `ScanControl` for the other library operation. App-lifetime; owned by
+/// `_AppLifetime` and handed to every screen through `LibraryServices`.
+///
+/// Scanning and fetching are SEPARATE states on purpose: a fetch is not a
+/// scan and must not render as one. They share the widgets that need only
+/// "busy" (the header spinner, the wait tooltip, the disable logic) and
+/// refuse each other: [start] throws [FetchBlockedByScan] while a scan runs,
+/// and the library's scan waits while this runs.
+class FetchControl {
+  FetchControl({this.runner, required this.scanning});
+
+  /// Null when this build has no runner (tests): Fetch is never ready.
+  final FetchRunner? runner;
+
+  /// The scan flag, so a fetch is refused while a scan runs.
+  final ValueListenable<bool> scanning;
+
+  /// What is running, with the script's reported status and progress.
+  final ValueNotifier<FetchState> state = ValueNotifier(const FetchIdle());
+
+  /// True while a fetch runs — the flag the headers disable Scan on.
+  final ValueNotifier<bool> fetching = ValueNotifier(false);
+
+  /// The last completed run, for the end-of-run dialog and Settings ›
+  /// Scripts › Last run. In memory for the app's lifetime.
+  final ValueNotifier<FetchReport?> lastRun = ValueNotifier(null);
+
+  /// Episodes (per series) for which files ARRIVED but no scan has run yet.
+  /// The card shows "Scan" for these instead of "Fetch", so a second
+  /// download cannot be triggered and nothing is claimed about the file.
+  final ValueNotifier<Map<int, Set<int>>> arrivedUnscanned = ValueNotifier(
+    const {},
+  );
+
+  FetchCancellation? _cancellation;
+
+  bool get available => runner != null;
+
+  /// Run the script for one episode. Refuses while a scan or another fetch
+  /// runs (one library operation at a time). The state returns to idle BEFORE
+  /// this completes, so a caller that opens the report and offers "Scan and
+  /// close" finds the scan guard open.
+  Future<FetchOutcome> start(
+    FetchRequest request, {
+    required String seriesTitle,
+  }) async {
+    final r = runner;
+    if (r == null) throw StateError('no fetch runner in this build');
+    if (scanning.value) throw const FetchBlockedByScan();
+    if (state.value is FetchRunning) throw const FetchAlreadyRunning();
+    final cancellation = _cancellation = FetchCancellation();
+    state.value = FetchRunning(
+      seriesId: request.series.seriesId,
+      episode: request.episode,
+      startedAt: DateTime.now(),
+      dryRun: request.dryRun,
+    );
+    fetching.value = true;
+    try {
+      final outcome = await r.run(
+        request,
+        onEvent: _onEvent,
+        cancellation: cancellation,
+      );
+      if (!request.dryRun && outcome.arrived.isNotEmpty) {
+        markArrived(request.series.seriesId, request.episode);
+      }
+      lastRun.value = FetchReport(
+        runs: [
+          FetchRunResult(
+            seriesId: request.series.seriesId,
+            seriesTitle: seriesTitle,
+            episode: request.episode,
+            outcome: outcome,
+          ),
+        ],
+        finishedAt: DateTime.now(),
+      );
+      return outcome;
+    } finally {
+      _cancellation = null;
+      state.value = const FetchIdle();
+      fetching.value = false;
+    }
+  }
+
+  void _onEvent(FetchEvent event) {
+    final s = state.value;
+    if (s is! FetchRunning) return;
+    switch (event) {
+      case FetchStatusEvent(:final text):
+        state.value = s.copyWith(status: text);
+      case FetchProgressEvent(:final percent):
+        state.value = s.copyWith(progress: percent);
+      case FetchFileEvent() || FetchLogEvent():
+        break;
+    }
+  }
+
+  /// The Cancel button: TERM, then KILL after the runner's grace.
+  void cancel() => _cancellation?.cancel();
+
+  /// The quit hook: stop the script now and return promptly.
+  Future<void> terminate() async {
+    _cancellation?.cancel();
+    await runner?.terminate();
+  }
+
+  void markArrived(int seriesId, int episode) {
+    final next = {
+      for (final MapEntry(key: k, value: v) in arrivedUnscanned.value.entries)
+        k: {...v},
+    };
+    (next[seriesId] ??= {}).add(episode);
+    arrivedUnscanned.value = next;
+  }
+
+  /// A scan completed (not stopped): whatever arrived has been read.
+  void markScanned() => arrivedUnscanned.value = const {};
+
+  void dispose() {
+    state.dispose();
+    fetching.dispose();
+    lastRun.dispose();
+    arrivedUnscanned.dispose();
+  }
+}

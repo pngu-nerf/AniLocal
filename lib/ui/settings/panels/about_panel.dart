@@ -136,6 +136,18 @@ class _AboutPanelState extends State<AboutPanel> {
                 'this computer are never sent. There is no telemetry, no '
                 'analytics and no account.',
           ),
+          SettingRow(
+            label: 'Fetch scripts',
+            subtitle:
+                'A script you choose runs as you. AniLocal does not '
+                'see what it does.',
+            info:
+                'A Fetch script (Settings › Scripts) is your own program. '
+                'AniLocal passes it the facts about one episode — titles, '
+                'ids, where to put the file — and runs it only when you press '
+                'Fetch. Whatever it sends or receives is between it and you; '
+                'its output is shown to you once and never saved or logged.',
+          ),
         ],
       ),
     ],

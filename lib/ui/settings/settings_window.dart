@@ -13,6 +13,7 @@ import 'panels/display_panel.dart';
 import 'panels/folders_panel.dart';
 import 'panels/maintenance_panel.dart';
 import 'panels/playback_panel.dart';
+import 'panels/scripts_panel.dart';
 import 'panels/sources_panel.dart';
 import 'panels/unmatched_panel.dart';
 import 'settings_actions.dart';
@@ -142,7 +143,7 @@ class _SettingsWindow extends StatelessWidget {
   /// Told each time the user picks a category, so the window can reopen there.
   final ValueChanged<String>? onCategoryChanged;
 
-  /// THE category list — seven tabs, each the answer to one question (the
+  /// THE category list — eight tabs, each the answer to one question (the
   /// ids file names them). Adding one later is an entry here plus its panel —
   /// `SettingsShell` never changes, and nothing else in this file does either.
   ///
@@ -161,7 +162,16 @@ class _SettingsWindow extends StatelessWidget {
       // Fills the pane and scrolls itself: it hosts a reorderable list that
       // can grow.
       scrollable: false,
-      builder: (_) => FoldersPanel(sources: actions.sources),
+      builder: (_) => FoldersPanel(sources: actions.sources, model: model),
+    ),
+    // What runs on your behalf: the Fetch script, where it may look and
+    // write, and what its last run did. Right after Folders — it is how a
+    // folder fills.
+    SettingsCategory(
+      id: scriptsCategoryId,
+      label: 'Scripts',
+      icon: Icons.terminal,
+      builder: (_) => ScriptsPanel(model: model, actions: actions),
     ),
     // Where information comes from: the metadata list and the skip-timings
     // list, two groups with two orders, shrink-wrapped so the shell scrolls.

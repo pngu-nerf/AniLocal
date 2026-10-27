@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../diagnostics/app_log.dart';
+import '../domain/fetch_runner.dart';
 import '../domain/folder_health.dart';
 import '../domain/models/cache_footprint.dart';
 import '../domain/models/refresh_summary.dart';
@@ -18,6 +19,7 @@ import '../domain/repositories/source_selection_repository.dart';
 import '../domain/repositories/watch_order_repository.dart';
 import '../domain/repositories/watch_state_repository.dart';
 import '../playback/playback_controller.dart';
+import 'fetch_control.dart';
 import 'library_screen.dart';
 import 'library_services.dart';
 import 'scan_control.dart';
@@ -64,6 +66,11 @@ class AniLocalApp extends StatelessWidget {
     this.dataPath,
     this.measureCacheFootprint,
     this.onResetCache,
+    this.fetchRunner,
+    this.onChooseScript,
+    this.onChooseFolder,
+    this.fenceAvailable = false,
+    this.realHome = '',
   });
 
   final LibraryRepository repository;
@@ -150,6 +157,21 @@ class AniLocalApp extends StatelessWidget {
   /// starting over. Null when there is nothing to reset (tests).
   final Future<String> Function()? onResetCache;
 
+  /// Runs the user's Fetch script (see `FetchRunner`). Null in tests: Fetch
+  /// is never ready and the Scripts tab says so.
+  final FetchRunner? fetchRunner;
+
+  /// The native file panel for choosing the script, and the folder panel for
+  /// the fence's allow-list. Closures, so the UI never imports a picker.
+  final Future<String?> Function()? onChooseScript;
+  final Future<String?> Function()? onChooseFolder;
+
+  /// Whether this platform can fence a script (macOS today).
+  final bool fenceAvailable;
+
+  /// The user's real home folder, for the default `~/.ssh` rule.
+  final String realHome;
+
   @override
   Widget build(BuildContext context) => _AppLifetime(app: this);
 }
@@ -201,6 +223,13 @@ class _AppLifetimeState extends State<_AppLifetime> {
   /// Live unmatched count for every header (see `LibraryServices`).
   final _unmatchedCount = ValueNotifier<int>(0);
 
+  /// Fetch state for every header and the Scripts tab (see `FetchControl`);
+  /// refuses to start while a scan runs.
+  late final _fetch = FetchControl(
+    runner: widget.app.fetchRunner,
+    scanning: _scan.scanning,
+  );
+
   late final LibraryServices _services = LibraryServices(
     repository: widget.app.repository,
     fixMatch: widget.app.fixMatch,
@@ -212,6 +241,7 @@ class _AppLifetimeState extends State<_AppLifetime> {
     settings: widget.app.settings,
     playback: widget.app.playback,
     scan: _scan,
+    fetch: _fetch,
     missingFolderPaths: widget.app.missingFolderPaths,
     accessIssues: widget.app.accessIssues,
     folderChanges: widget.app.folderChanges,
@@ -228,6 +258,7 @@ class _AppLifetimeState extends State<_AppLifetime> {
         onAddFolder: widget.app.onAddFolder,
         onOpenAccessSettings: widget.app.onOpenAccessSettings,
         scanning: _scan.scanning,
+        fetching: _fetch.fetching,
         missingFolderPaths: widget.app.missingFolderPaths,
         accessIssues: widget.app.accessIssues,
         categoryLabelOf: widget.app.categoryLabelOf,
@@ -243,6 +274,13 @@ class _AppLifetimeState extends State<_AppLifetime> {
         resetCache: widget.app.onResetCache,
         scanning: _scan.scanning,
       ),
+      fetch: FetchActions(
+        control: _fetch,
+        chooseScript: widget.app.onChooseScript,
+        chooseFolder: widget.app.onChooseFolder,
+        fenceAvailable: widget.app.fenceAvailable,
+        realHome: widget.app.realHome,
+      ),
     ),
   );
 
@@ -256,6 +294,9 @@ class _AppLifetimeState extends State<_AppLifetime> {
     super.initState();
     _removeQuitHook = WindowChrome.addQuitHook(() async {
       _scan.stop();
+      // A running Fetch script is told to stop (TERM); the Linux answer to
+      // "the user wants to quit" — let them, and tidy what we can.
+      await _fetch.terminate();
       AppLog.flush();
     });
   }
@@ -269,6 +310,7 @@ class _AppLifetimeState extends State<_AppLifetime> {
     _headerController.dispose();
     _modalDepth.dispose();
     _scan.dispose();
+    _fetch.dispose();
     _unmatchedCount.dispose();
     super.dispose();
   }

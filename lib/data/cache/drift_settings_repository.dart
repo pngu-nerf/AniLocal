@@ -1,3 +1,5 @@
+import '../../domain/models/fence_rule.dart';
+import '../../domain/models/fetch_settings.dart';
 import '../../domain/models/skip_mode.dart';
 import '../../domain/models/source_preference.dart';
 import '../../domain/repositories/settings_repository.dart';
@@ -36,6 +38,15 @@ class DriftSettingsRepository implements SettingsRepository {
   /// longer read, so an existing install falls back to the default width once
   /// and can drag from there. Nothing interprets the stale row; it is inert.
   static const _panelWidthKey = 'continue_panel_width';
+
+  // Fetch (Settings › Scripts). The script PATH and its approved hash are two
+  // rows on purpose: a path with no hash is "chosen, not approved".
+  static const _fetchScriptPathKey = 'fetch_script_path';
+  static const _fetchScriptHashKey = 'fetch_script_sha256';
+  static const _fetchDestinationKey = 'fetch_destination';
+  static const _fetchAllowListKey = 'fetch_allow_list';
+  static const _fetchFenceEnabledKey = 'fetch_fence_enabled';
+  static const _fetchMuteNonVideoKey = 'fetch_mute_non_video';
 
   /// Booleans are stored as `true`/`false`. One early key (`corroborate_skips`)
   /// was written as `1`/`0`, so reads accept both; writes are one form.
@@ -238,6 +249,51 @@ class DriftSettingsRepository implements SettingsRepository {
   Future<void> setPanelWidth(double width) =>
       _db.setSetting(_panelWidthKey, '$width');
 
+  @override
+  Future<FetchSettings> loadFetchSettings() async {
+    String? text(String? raw) =>
+        (raw == null || raw.trim().isEmpty) ? null : raw.trim();
+    final (path, hash, destination, allow, fence, mute) = await (
+      _db.getSetting(_fetchScriptPathKey),
+      _db.getSetting(_fetchScriptHashKey),
+      _db.getSetting(_fetchDestinationKey),
+      _db.getSetting(_fetchAllowListKey),
+      _loadBool(_fetchFenceEnabledKey, fallback: true),
+      _loadBool(_fetchMuteNonVideoKey, fallback: false),
+    ).wait;
+    return FetchSettings(
+      scriptPath: text(path),
+      approvedHash: text(hash),
+      destination: text(destination),
+      allowList: decodeFenceRules(allow ?? ''),
+      fenceEnabled: fence,
+      muteNonVideo: mute,
+    );
+  }
+
+  @override
+  Future<void> setFetchScript(String? path, {String? approvedHash}) =>
+      _db.transaction(() async {
+        await _db.setSetting(_fetchScriptPathKey, path ?? '');
+        await _db.setSetting(_fetchScriptHashKey, approvedHash ?? '');
+      });
+
+  @override
+  Future<void> setFetchDestination(String? path) =>
+      _db.setSetting(_fetchDestinationKey, path ?? '');
+
+  @override
+  Future<void> setFetchAllowList(List<FenceRule> rules) =>
+      _db.setSetting(_fetchAllowListKey, encodeFenceRules(rules));
+
+  @override
+  Future<void> setFetchFenceEnabled(bool enabled) =>
+      _saveBool(_fetchFenceEnabledKey, enabled);
+
+  @override
+  Future<void> setFetchMuteNonVideo(bool mute) =>
+      _saveBool(_fetchMuteNonVideoKey, mute);
+
   /// The WHITELIST of what "Reset settings" deletes — every preference key
   /// this class owns, plus the one inert legacy row. A whitelist, never a
   /// table wipe: `app_settings` also holds `next_minted_series_id` (the
@@ -264,6 +320,12 @@ class DriftSettingsRepository implements SettingsRepository {
     _showSearchBarKey,
     _railFractionKey,
     _panelWidthKey,
+    _fetchScriptPathKey,
+    _fetchScriptHashKey,
+    _fetchDestinationKey,
+    _fetchAllowListKey,
+    _fetchFenceEnabledKey,
+    _fetchMuteNonVideoKey,
     'continue_panel_fraction', // the retired fraction key, inert but present
   ];
 

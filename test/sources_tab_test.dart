@@ -58,6 +58,7 @@ Future<_Closed> _open(
                     scanning: ValueNotifier<bool>(false),
                     showPreferences: FakeLibraryRepository(),
                     maintenance: const MaintenanceActions.absent(),
+                    fetch: const FetchActions.absent(),
                   ).forScreen(
                     onRefreshed: () {},
                     unmatchedCount: ValueNotifier<int>(0),

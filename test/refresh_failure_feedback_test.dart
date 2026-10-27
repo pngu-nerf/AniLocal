@@ -21,6 +21,7 @@ SettingsDialogActions _actions(RefreshSummary result) =>
       scanning: ValueNotifier<bool>(false),
       showPreferences: FakeLibraryRepository(),
       maintenance: const MaintenanceActions.absent(),
+      fetch: const FetchActions.absent(),
     ).forScreen(
       onRefreshed: () {},
       unmatchedCount: ValueNotifier<int>(0),

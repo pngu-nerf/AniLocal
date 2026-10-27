@@ -18,6 +18,9 @@ import 'data/cache/drift_library_repository.dart';
 import 'data/cache/drift_settings_repository.dart';
 import 'data/cache/skip_view_source.dart';
 import 'data/crossmap/cross_map_store.dart';
+import 'data/fetch/fence.dart';
+import 'data/fetch/process_fetch_runner.dart';
+import 'data/fetch/script_picker.dart';
 import 'data/folders/file_selector_folder_picker.dart';
 import 'data/folders/folder_access.dart';
 import 'data/folders/folder_health_monitor.dart';
@@ -42,6 +45,7 @@ import 'data/timeout_client.dart';
 import 'data/user_agent.dart';
 import 'diagnostics/app_log.dart';
 import 'diagnostics/diagnostics.dart';
+import 'diagnostics/fetch_diagnostics.dart';
 import 'domain/models/external_ids.dart';
 import 'domain/models/folder_refused.dart';
 import 'domain/models/source_descriptor.dart';
@@ -356,6 +360,13 @@ Future<void> main() async {
   ];
 
   const FolderPicker picker = FileSelectorFolderPicker();
+  const ScriptPicker scriptPicker = FileSelectorScriptPicker();
+  // The Fetch runner and its fence — a platform seam like the others: macOS
+  // has a fence today, elsewhere the script runs unfenced and Settings says so.
+  final fetchRunner = ProcessFetchRunner(
+    fence: Platform.isMacOS ? const MacSandboxFence() : const NoFence(),
+    scriptsRoot: scriptsDirectory,
+  );
   // Platform seam: TCC is macOS's; elsewhere there is nothing to grant.
   final FolderAccess folderAccess = Platform.isMacOS
       ? TccFolderAccess()
@@ -417,6 +428,11 @@ Future<void> main() async {
       'skip sources: ${(await settings.loadSkipSourceOrder()).map((p) => '${p.token}:${p.enabled ? 1 : 0}').join(', ')}',
       'cross-check: ${await settings.loadCorroborateSkips()}',
       'min skip: ${(await settings.loadMinSkipLength()).inSeconds}s',
+      // Fetch: whether a script is set and approved — never its path.
+      fetchDiagnosticsLine(
+        await settings.loadFetchSettings(),
+        fenceAvailable: fetchRunner.fence.available,
+      ),
       // Folder health as the monitor last saw it — what a "drive not
       // detected" report needs: each folder's state and how old the pass is.
       if (health == null)
@@ -476,6 +492,10 @@ Future<void> main() async {
   Future<String> resetCache() async {
     folderMonitor.stop();
     await playback.stop();
+    // A running Fetch script would otherwise have its home folder renamed out
+    // from under it (the UI refuses the reset while fetching; this is the
+    // backstop).
+    await fetchRunner.terminate();
     await database.close();
     final moved = await quarantineCacheDatabase();
     AppLog.error('Cache reset: moved to $moved');
@@ -593,6 +613,12 @@ Future<void> main() async {
       categoryLabelOf: (path) =>
           tccCategoryRoot(path, Platform.environment['HOME'] ?? '')?.label,
       onOpenAccessSettings: openPrivacyFilesAndFoldersSettings,
+      fetchRunner: fetchRunner,
+      onChooseScript: scriptPicker.pickScript,
+      onChooseFolder: () async =>
+          (await picker.pickFolder(confirmButtonText: 'Allow folder'))?.path,
+      fenceAvailable: fetchRunner.fence.available,
+      realHome: Platform.environment['HOME'] ?? '',
     ),
   );
 }

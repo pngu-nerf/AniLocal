@@ -3,6 +3,8 @@ import 'package:anilocal/data/cache/drift_library_repository.dart';
 import 'package:anilocal/data/cache/drift_settings_repository.dart';
 import 'package:anilocal/data/cache/skip_view_source.dart';
 import 'package:anilocal/data/skip/skip_provider.dart';
+import 'package:anilocal/domain/models/fence_rule.dart';
+import 'package:anilocal/domain/models/fetch_settings.dart';
 import 'package:anilocal/domain/models/skip_mode.dart';
 import 'package:anilocal/domain/models/source_preference.dart';
 import 'package:anilocal/domain/repositories/settings_repository.dart';
@@ -204,6 +206,13 @@ void main() {
       await settings.setShowSearchBar(false);
       await settings.setRailFraction(0.4);
       await settings.setPanelWidth(400);
+      await settings.setFetchScript('/Users/me/fetch.sh', approvedHash: 'abc');
+      await settings.setFetchDestination('/Volumes/Local/anime');
+      await settings.setFetchAllowList(const [
+        FenceRule(path: '/Volumes/Local/anime', write: true),
+      ]);
+      await settings.setFetchFenceEnabled(false);
+      await settings.setFetchMuteNonVideo(true);
       // The two rows that share the store and are NOT preferences.
       await settings.setSourceClientId('mal', 'abc');
       await db.setSetting('next_minted_series_id', '900001');
@@ -225,6 +234,9 @@ void main() {
       expect(await settings.loadShowSearchBar(), isTrue);
       expect(await settings.loadRailFraction(), railFractionDefault);
       expect(await settings.loadPanelWidth(), panelWidthDefault);
+      // The Fetch script goes too — with its approval, so a reset can never
+      // leave a script approved that the user did not re-approve.
+      expect(await settings.loadFetchSettings(), FetchSettings.defaults);
       // The master switch's other half went with it.
       expect((await repo.preferencesFor(1)).nextEpisodeHidden, isFalse);
       expect((await repo.preferencesFor(2)).nextEpisodeHidden, isFalse);
@@ -239,16 +251,51 @@ void main() {
     });
 
     test('the reset whitelist names every preference key, once', () {
-      // Fifteen live keys plus the retired fraction row. A new `_…Key` in the
-      // repository is a new line in the list AND a bump here — the count is
-      // what makes forgetting the list a failing test instead of a key that
-      // quietly survives every reset.
-      expect(DriftSettingsRepository.preferenceKeys, hasLength(16));
+      // Twenty-one live keys plus the retired fraction row. A new `_…Key` in
+      // the repository is a new line in the list AND a bump here — the count
+      // is what makes forgetting the list a failing test instead of a key
+      // that quietly survives every reset.
+      expect(DriftSettingsRepository.preferenceKeys, hasLength(22));
       expect(
         DriftSettingsRepository.preferenceKeys.toSet(),
         hasLength(DriftSettingsRepository.preferenceKeys.length),
         reason: 'no key listed twice',
       );
     });
+
+    test(
+      'the Fetch settings round-trip; a path with no hash is not ready',
+      () async {
+        expect(await settings.loadFetchSettings(), FetchSettings.defaults);
+        await settings.setFetchScript('/Users/me/fetch.sh');
+        var f = await settings.loadFetchSettings();
+        expect(f.scriptPath, '/Users/me/fetch.sh');
+        expect(f.approvedHash, isNull);
+        expect(f.isReady, isFalse, reason: 'chosen, not approved');
+        await settings.setFetchScript(
+          '/Users/me/fetch.sh',
+          approvedHash: 'ab12',
+        );
+        await settings.setFetchDestination('/Volumes/Local/anime');
+        await settings.setFetchAllowList(const [
+          FenceRule(path: '/Volumes/Local/anime', write: true),
+          FenceRule(path: '/Users/me/.ssh', write: false),
+        ]);
+        await settings.setFetchFenceEnabled(false);
+        await settings.setFetchMuteNonVideo(true);
+        f = await settings.loadFetchSettings();
+        expect(f.isReady, isTrue);
+        expect(f.allowList, hasLength(2));
+        expect(f.allowList.last.write, isFalse);
+        expect(f.fenceEnabled, isFalse);
+        expect(f.muteNonVideo, isTrue);
+        // Clearing the script clears the pin with it.
+        await settings.setFetchScript(null);
+        f = await settings.loadFetchSettings();
+        expect(f.scriptPath, isNull);
+        expect(f.approvedHash, isNull);
+        expect(f.destination, '/Volumes/Local/anime', reason: 'kept');
+      },
+    );
   });
 }

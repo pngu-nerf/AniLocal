@@ -10,6 +10,7 @@ import '../domain/repositories/source_selection_repository.dart';
 import '../domain/repositories/watch_order_repository.dart';
 import '../domain/repositories/watch_state_repository.dart';
 import '../playback/playback_controller.dart';
+import 'fetch_control.dart';
 import 'scan_control.dart';
 import 'settings/settings_actions.dart';
 
@@ -38,6 +39,7 @@ class LibraryServices {
     required this.settingsActions,
     required this.playback,
     required this.scan,
+    required this.fetch,
     required this.missingFolderPaths,
     required this.accessIssues,
     required this.folderChanges,
@@ -75,6 +77,15 @@ class LibraryServices {
 
   /// True while a scan runs — the flag every header disables its Scan on.
   ValueNotifier<bool> get scanning => scan.scanning;
+
+  /// Fetch state for every screen — the running flag, what is running, the
+  /// last report, and the episodes that arrived unscanned (see
+  /// [FetchControl]). The twin of [scan]; the two refuse each other.
+  final FetchControl fetch;
+
+  /// True while a fetch runs — the flag every header disables its Scan on
+  /// with the OTHER wait sentence.
+  ValueListenable<bool> get fetching => fetch.fetching;
 
   /// Library folder PATHS whose volume is not mounted right now. Written by
   /// the composition root's folder-health pass (at launch and on every scan);

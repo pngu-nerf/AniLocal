@@ -40,6 +40,7 @@ SourcesActions fakeSourcesActions(
   FakeSourcesRepository repository, {
   Future<({bool added, String? deniedLabel})> Function()? onAddFolder,
   ValueListenable<bool>? scanning,
+  ValueListenable<bool>? fetching,
   ValueListenable<Set<String>>? missingFolderPaths,
   ValueListenable<List<String>>? accessIssues,
   String? Function(String path)? categoryLabelOf,
@@ -48,6 +49,7 @@ SourcesActions fakeSourcesActions(
   onAddFolder: onAddFolder ?? () async => (added: false, deniedLabel: null),
   onOpenAccessSettings: () async => false,
   scanning: scanning ?? ValueNotifier<bool>(false),
+  fetching: fetching ?? ValueNotifier<bool>(false),
   missingFolderPaths:
       missingFolderPaths ?? ValueNotifier<Set<String>>(const {}),
   accessIssues: accessIssues ?? ValueNotifier<List<String>>(const []),

@@ -9,8 +9,10 @@ class FileSelectorFolderPicker implements FolderPicker {
   const FileSelectorFolderPicker();
 
   @override
-  Future<FolderAccessToken?> pickFolder() async {
-    final path = await getDirectoryPath(confirmButtonText: 'Add to library');
+  Future<FolderAccessToken?> pickFolder({
+    String confirmButtonText = 'Add to library',
+  }) async {
+    final path = await getDirectoryPath(confirmButtonText: confirmButtonText);
     return path == null ? null : FolderAccessToken(path);
   }
 }

@@ -1,3 +1,5 @@
+import 'package:anilocal/domain/models/fence_rule.dart';
+import 'package:anilocal/domain/models/fetch_settings.dart';
 import 'package:anilocal/domain/models/skip_mode.dart';
 import 'package:anilocal/domain/models/source_preference.dart';
 
@@ -12,7 +14,50 @@ import 'fake_settings.dart';
 ///
 /// Every write also lands in [writes] as a `key=value` line, in order.
 class RecorderSettings extends FakeSettings {
-  RecorderSettings({this.metadataOrder = const [], this.clientIds = const {}});
+  RecorderSettings({
+    this.metadataOrder = const [],
+    this.clientIds = const {},
+    this.fetch = FetchSettings.defaults,
+  });
+
+  /// The Fetch settings — round-tripped, because the Scripts panel derives
+  /// its rows from the STORED value after every write.
+  FetchSettings fetch;
+
+  @override
+  Future<FetchSettings> loadFetchSettings() async => fetch;
+  @override
+  Future<void> setFetchScript(String? path, {String? approvedHash}) async {
+    fetch = fetch.copyWith(
+      scriptPath: () => path,
+      approvedHash: () => approvedHash,
+    );
+    writes.add('fetchScript=$path:${approvedHash ?? ''}');
+  }
+
+  @override
+  Future<void> setFetchDestination(String? path) async {
+    fetch = fetch.copyWith(destination: () => path);
+    writes.add('fetchDestination=$path');
+  }
+
+  @override
+  Future<void> setFetchAllowList(List<FenceRule> rules) async {
+    fetch = fetch.copyWith(allowList: rules);
+    writes.add('fetchAllow=${encodeFenceRules(rules).replaceAll('\n', ';')}');
+  }
+
+  @override
+  Future<void> setFetchFenceEnabled(bool enabled) async {
+    fetch = fetch.copyWith(fenceEnabled: enabled);
+    writes.add('fetchFence=$enabled');
+  }
+
+  @override
+  Future<void> setFetchMuteNonVideo(bool mute) async {
+    fetch = fetch.copyWith(muteNonVideo: mute);
+    writes.add('fetchMute=$mute');
+  }
 
   /// Every write, in order, as `key=value`.
   final List<String> writes = [];

@@ -25,7 +25,11 @@ class FolderAccessToken {
 /// created (the selection is what establishes the OS access grant). Returns
 /// null if the user cancels.
 abstract interface class FolderPicker {
-  Future<FolderAccessToken?> pickFolder();
+  /// [confirmButtonText] names the panel's button for what the folder is
+  /// for — "Add to library" by default; the Fetch allow-list says "Allow".
+  Future<FolderAccessToken?> pickFolder({
+    String confirmButtonText = 'Add to library',
+  });
 }
 
 /// Outcome of ensuring folder-wide access to a (possibly TCC-protected) folder.

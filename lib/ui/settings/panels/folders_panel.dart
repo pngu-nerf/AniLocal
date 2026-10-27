@@ -14,6 +14,7 @@ import '../../widgets/notices.dart';
 import '../../widgets/xp_message.dart';
 import '../../widgets/xp_reorderable_list.dart';
 import '../settings_actions.dart';
+import '../settings_model.dart';
 import '../sources_actions.dart';
 
 /// Folders: the watched library folders, in priority order.
@@ -26,9 +27,14 @@ import '../sources_actions.dart';
 /// action is the one thing that had to move — a dialog has no app header, so it
 /// sits in the panel's own heading row.
 class FoldersPanel extends StatefulWidget {
-  const FoldersPanel({super.key, required this.sources});
+  const FoldersPanel({super.key, required this.sources, this.model});
 
   final SourcesActions sources;
+
+  /// The window's settings, so removing the folder Fetch lands in clears that
+  /// choice too (a destination that is no longer a library folder would be a
+  /// place no scan looks). Null in the panel's own tests.
+  final SettingsModel? model;
 
   @override
   State<FoldersPanel> createState() => _FoldersPanelState();
@@ -112,6 +118,9 @@ class _FoldersPanelState extends State<FoldersPanel> {
     if (!ok || !mounted) return;
     await guarded('remove folder', () async {
       await widget.sources.repository.removeFolder(folder);
+      if (widget.model?.fetch.destination == folder.path) {
+        widget.model?.setFetchDestination(null);
+      }
       await _reload();
     }, onError: _sayWriteFailed);
   }
@@ -132,8 +141,6 @@ class _FoldersPanelState extends State<FoldersPanel> {
     );
   }
 
-  static const _waitTooltip = kWaitForScanTooltip;
-
   @override
   Widget build(BuildContext context) {
     final folders = _folders;
@@ -149,21 +156,26 @@ class _FoldersPanelState extends State<FoldersPanel> {
     // Add / Remove / reorder are OFF while a scan runs: the scan holds the
     // folder list it started with, so a folder added now would silently never
     // be walked and a removed one would be written back by the next batch.
+    // OFF while a fetch runs too: the script is writing into one of these.
     return ValueListenableBuilder<bool>(
       valueListenable: widget.sources.scanning,
-      // Folder health rides along: a row says "not connected" or "access
-      // needed" from the same sets the library greys and banners from. The
-      // one place folders are managed used to show them all alike.
-      builder: (context, scanning, _) => ValueListenableBuilder<Set<String>>(
-        valueListenable: widget.sources.missingFolderPaths,
-        builder: (context, missing, _) => ValueListenableBuilder<List<String>>(
-          valueListenable: widget.sources.accessIssues,
-          builder: (context, denied, _) => _body(
-            folders,
-            scanning: scanning,
-            missing: missing,
-            denied: denied.toSet(),
-          ),
+      builder: (context, scanning, _) => ValueListenableBuilder<bool>(
+        valueListenable: widget.sources.fetching,
+        // Folder health rides along: a row says "not connected" or "access
+        // needed" from the same sets the library greys and banners from. The
+        // one place folders are managed used to show them all alike.
+        builder: (context, fetching, _) => ValueListenableBuilder<Set<String>>(
+          valueListenable: widget.sources.missingFolderPaths,
+          builder: (context, missing, _) =>
+              ValueListenableBuilder<List<String>>(
+                valueListenable: widget.sources.accessIssues,
+                builder: (context, denied, _) => _body(
+                  folders,
+                  wait: waitTooltipFor(scanning: scanning, fetching: fetching),
+                  missing: missing,
+                  denied: denied.toSet(),
+                ),
+              ),
         ),
       ),
     );
@@ -178,19 +190,22 @@ class _FoldersPanelState extends State<FoldersPanel> {
     return null;
   }
 
+  /// [wait] is the sentence a disabled control shows while a scan or a
+  /// fetch runs, or null when the controls are free.
   Widget _body(
     List<LibraryFolder> folders, {
-    required bool scanning,
+    required String? wait,
     required Set<String> missing,
     required Set<String> denied,
   }) {
+    final busy = wait != null;
     if (folders.isEmpty) {
       return Center(
         child: XpButton(
           icon: Icons.add,
           label: 'Add a folder',
-          tooltip: scanning ? _waitTooltip : null,
-          onPressed: scanning ? null : _add,
+          tooltip: wait,
+          onPressed: busy ? null : _add,
         ),
       );
     }
@@ -214,8 +229,8 @@ class _FoldersPanelState extends State<FoldersPanel> {
               dense: true,
               icon: Icons.create_new_folder_outlined,
               label: 'Add',
-              tooltip: scanning ? _waitTooltip : 'Add folder',
-              onPressed: scanning ? null : _add,
+              tooltip: wait ?? 'Add folder',
+              onPressed: busy ? null : _add,
             ),
           ],
         ),
@@ -229,13 +244,13 @@ class _FoldersPanelState extends State<FoldersPanel> {
             dimmed: (f) => _health(f, missing, denied) != null,
             firstCaption: 'Preferred folder',
             onReorder: _onReorder,
-            enabled: !scanning,
+            enabled: !busy,
             trailingBuilder: (f) => XpButton(
               dense: true,
               icon: Icons.delete_outline,
               // The dialog carries the explanation; the tooltip names the act.
-              tooltip: scanning ? _waitTooltip : 'Remove from library',
-              onPressed: scanning ? null : () => _remove(f),
+              tooltip: wait ?? 'Remove from library',
+              onPressed: busy ? null : () => _remove(f),
             ),
           ),
         ),

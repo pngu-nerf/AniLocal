@@ -77,13 +77,15 @@ class _MaintenancePanelState extends State<MaintenancePanel> {
   }
 
   Future<void> _resetSettings() async {
+    final script = widget.model.fetch.scriptPath;
     final ok = await confirmAction(
       context,
       title: 'Reset all settings?',
       body:
           'Every setting goes back to its default, including the source '
-          'order and each show\'s own "Next episode" choice. Your library, '
-          'watch progress and fix-matches are kept.',
+          'order and each show\'s own "Next episode" choice'
+          '${script == null ? '' : ', and the Fetch script ($script) with its approval, destination and folder list'}'
+          '. Your library, watch progress and fix-matches are kept.',
       confirmLabel: 'Reset to defaults',
     );
     if (!ok || !mounted) return;
@@ -169,9 +171,9 @@ class _MaintenancePanelState extends State<MaintenancePanel> {
                 // overlap; the row says so instead of failing with an error.
                 subtitle: scanning
                     ? kWaitForScanTooltip
-                    : 'Re-fetch show information and intro / outro timings',
+                    : 'Refresh show information and intro / outro timings',
                 info:
-                    'Re-fetches metadata for shows already in the cache, by '
+                    'Refreshes metadata for shows already in the cache, by '
                     'id, and fills in any missing intro/outro skip data.\n\n'
                     'This is not a rescan: no files are read, and it never '
                     'touches your fix-matches or watch progress.',
@@ -221,45 +223,35 @@ class _MaintenancePanelState extends State<MaintenancePanel> {
         SettingsGroup(
           title: 'Reset',
           children: [
-            SettingRow(
-              label: 'Reset settings',
-              subtitle: 'Every setting back to its default.',
-              info:
-                  'Playback, display, skip and source settings return to how '
-                  'AniLocal ships, and every show\'s own "Next episode" '
-                  'choice is cleared.\n\n'
-                  'Your library, watch progress, fix-matches and any client '
-                  'IDs you pasted are kept.',
-              control: XpButton(
-                icon: Icons.restart_alt,
-                label: 'Reset…',
-                onPressed: _resetSettings,
+            ValueListenableBuilder<bool>(
+              valueListenable: widget.actions.fetch.fetching,
+              builder: (context, fetching, _) => SettingRow(
+                label: 'Reset settings',
+                subtitle: fetching
+                    ? kWaitForFetchTooltip
+                    : 'Every setting back to its default.',
+                info:
+                    'Playback, display, skip, source and script settings '
+                    'return to how AniLocal ships, and every show\'s own '
+                    '"Next episode" choice is cleared.\n\n'
+                    'Your library, watch progress, fix-matches and any client '
+                    'IDs you pasted are kept.',
+                control: XpButton(
+                  icon: Icons.restart_alt,
+                  label: 'Reset…',
+                  tooltip: fetching ? kWaitForFetchTooltip : null,
+                  // Refused mid-fetch: it would clear the running script's
+                  // approval under it.
+                  onPressed: fetching ? null : _resetSettings,
+                ),
               ),
             ),
             ValueListenableBuilder<bool>(
               valueListenable: _maintenance.scanning,
-              builder: (context, scanning, _) => SettingRow(
-                label: 'Reset library cache',
-                subtitle: scanning
-                    ? kWaitForScanTooltip
-                    : 'Start over with an empty library.',
-                info:
-                    'Moves the library index aside and quits. The next launch '
-                    'starts empty: you add your folders again and scan.\n\n'
-                    'Lost: identifications and fix-matches, source pins, '
-                    'watch progress, hidden episodes, per-show choices and '
-                    'every setting. Nothing in your anime folders is '
-                    'touched.\n\n'
-                    'The old index and covers are kept beside the new ones as '
-                    '"…broken-<date>", so they can be sent with a bug report '
-                    'or put back by hand.',
-                control: XpButton(
-                  icon: Icons.restart_alt,
-                  label: 'Reset…',
-                  tooltip: scanning ? kWaitForScanTooltip : null,
-                  onPressed: scanning || _maintenance.resetCache == null
-                      ? null
-                      : _resetCache,
+              builder: (context, scanning, _) => ValueListenableBuilder<bool>(
+                valueListenable: widget.actions.fetch.fetching,
+                builder: (context, fetching, _) => _resetCacheRow(
+                  wait: waitTooltipFor(scanning: scanning, fetching: fetching),
                 ),
               ),
             ),
@@ -268,4 +260,30 @@ class _MaintenancePanelState extends State<MaintenancePanel> {
       ],
     );
   }
+
+  /// Refused while a scan OR a fetch runs: the scan is writing the very
+  /// database the reset closes, and the fetch script's home folder would be
+  /// renamed out from under it.
+  Widget _resetCacheRow({required String? wait}) => SettingRow(
+    label: 'Reset library cache',
+    subtitle: wait ?? 'Start over with an empty library.',
+    info:
+        'Moves the library index aside and quits. The next launch '
+        'starts empty: you add your folders again and scan.\n\n'
+        'Lost: identifications and fix-matches, source pins, '
+        'watch progress, hidden episodes, per-show choices and '
+        'every setting. Nothing in your anime folders is '
+        'touched.\n\n'
+        'The old index and covers are kept beside the new ones as '
+        '"…broken-<date>", so they can be sent with a bug report '
+        'or put back by hand.',
+    control: XpButton(
+      icon: Icons.restart_alt,
+      label: 'Reset…',
+      tooltip: wait,
+      onPressed: wait != null || _maintenance.resetCache == null
+          ? null
+          : _resetCache,
+    ),
+  );
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 
+import '../../domain/models/fence_rule.dart';
+import '../../domain/models/fetch_settings.dart';
 import '../../domain/models/skip_mode.dart';
 import '../../domain/repositories/settings_repository.dart';
 import 'watched_threshold.dart';
@@ -17,6 +19,7 @@ typedef _Values = ({
   bool hideNextEpisode,
   bool showContinueWatching,
   bool showSearchBar,
+  FetchSettings fetch,
 });
 
 /// The open window's live view of the settings, and the ONLY thing the panels
@@ -47,6 +50,7 @@ class SettingsModel extends ChangeNotifier {
     required this.hideNextEpisode,
     required this.showContinueWatching,
     required this.showSearchBar,
+    required this.fetch,
   }) : thresholdController = TextEditingController(
          text: formatWatchedThreshold(watchedThreshold),
        );
@@ -69,6 +73,7 @@ class SettingsModel extends ChangeNotifier {
       hideNextEpisode: v.hideNextEpisode,
       showContinueWatching: v.showContinueWatching,
       showSearchBar: v.showSearchBar,
+      fetch: v.fetch,
     );
   }
 
@@ -85,7 +90,7 @@ class SettingsModel extends ChangeNotifier {
         corroborateSkips,
       ),
       (minSkipLength, hideNextEpisode, showContinueWatching, showSearchBar),
-      airingEnabled,
+      (airingEnabled, fetch),
     ) = await (
       (
         repository.loadAutoPlayNext(),
@@ -100,7 +105,7 @@ class SettingsModel extends ChangeNotifier {
         repository.loadShowContinueWatching(),
         repository.loadShowSearchBar(),
       ).wait,
-      repository.loadAiringEnabled(),
+      (repository.loadAiringEnabled(), repository.loadFetchSettings()).wait,
     ).wait;
     return (
       autoPlayNext: autoPlayNext,
@@ -113,6 +118,7 @@ class SettingsModel extends ChangeNotifier {
       hideNextEpisode: hideNextEpisode,
       showContinueWatching: showContinueWatching,
       showSearchBar: showSearchBar,
+      fetch: fetch,
     );
   }
 
@@ -147,6 +153,10 @@ class SettingsModel extends ChangeNotifier {
 
   bool showContinueWatching;
   bool showSearchBar;
+
+  /// Everything Settings › Scripts holds about Fetch (one value, so the gate
+  /// `isReady` is read from one place).
+  FetchSettings fetch;
 
   /// Bumped by every reset. The source lists keep their own loaded order in
   /// widget state (they are not in this model), so they watch this number
@@ -209,6 +219,39 @@ class SettingsModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setFetchScript(String? path, {String? approvedHash}) {
+    fetch = fetch.copyWith(
+      scriptPath: () => path,
+      approvedHash: () => approvedHash,
+    );
+    unawaited(repository.setFetchScript(path, approvedHash: approvedHash));
+    notifyListeners();
+  }
+
+  void setFetchDestination(String? path) {
+    fetch = fetch.copyWith(destination: () => path);
+    unawaited(repository.setFetchDestination(path));
+    notifyListeners();
+  }
+
+  void setFetchAllowList(List<FenceRule> rules) {
+    fetch = fetch.copyWith(allowList: rules);
+    unawaited(repository.setFetchAllowList(rules));
+    notifyListeners();
+  }
+
+  void setFetchFenceEnabled(bool v) {
+    fetch = fetch.copyWith(fenceEnabled: v);
+    unawaited(repository.setFetchFenceEnabled(v));
+    notifyListeners();
+  }
+
+  void setFetchMuteNonVideo(bool v) {
+    fetch = fetch.copyWith(muteNonVideo: v);
+    unawaited(repository.setFetchMuteNonVideo(v));
+    notifyListeners();
+  }
+
   /// Every preference back to its default, then re-read so the window shows
   /// what the store now holds — never what a reset was expected to produce.
   Future<void> resetToDefaults() async {
@@ -232,6 +275,7 @@ class SettingsModel extends ChangeNotifier {
     hideNextEpisode = v.hideNextEpisode;
     showContinueWatching = v.showContinueWatching;
     showSearchBar = v.showSearchBar;
+    fetch = v.fetch;
     thresholdController.text = formatWatchedThreshold(watchedThreshold);
     thresholdValid = true;
     notifyListeners();

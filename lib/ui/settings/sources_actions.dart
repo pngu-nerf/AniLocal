@@ -18,6 +18,7 @@ class SourcesActions {
     required this.onAddFolder,
     required this.onOpenAccessSettings,
     required this.scanning,
+    required this.fetching,
     required this.missingFolderPaths,
     required this.accessIssues,
     required this.categoryLabelOf,
@@ -40,6 +41,11 @@ class SourcesActions {
   /// mid-scan would silently never be walked and a removed one would be
   /// written back by the next batch.
   final ValueListenable<bool> scanning;
+
+  /// True while a Fetch script runs. Add / Remove are disabled then too: the
+  /// script is writing into one of these folders, and Reset would move the
+  /// script's own home out from under it.
+  final ValueListenable<bool> fetching;
 
   /// Folder health, for the per-row state — see `LibraryServices`.
   final ValueListenable<Set<String>> missingFolderPaths;

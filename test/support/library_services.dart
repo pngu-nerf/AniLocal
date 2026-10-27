@@ -3,6 +3,7 @@ import 'package:anilocal/domain/models/refresh_summary.dart';
 import 'package:anilocal/domain/models/source_descriptor.dart';
 import 'package:anilocal/domain/repositories/show_preferences_repository.dart';
 import 'package:anilocal/playback/playback_controller.dart';
+import 'package:anilocal/ui/fetch_control.dart';
 import 'package:anilocal/ui/library_services.dart';
 import 'package:anilocal/ui/scan_control.dart';
 import 'package:anilocal/ui/settings/settings_actions.dart';
@@ -10,6 +11,7 @@ import 'package:anilocal/ui/settings/sources_actions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'fake_fetch_runner.dart';
 import 'fake_fix_match.dart';
 import 'fake_library_repository.dart';
 import 'fake_settings.dart';
@@ -29,10 +31,16 @@ LibraryServices testLibraryServices(
   ValueNotifier<Set<String>>? missing,
   ValueNotifier<List<String>>? denied,
   String? Function(String)? categoryLabelOf,
+  FakeFetchRunner? fetchRunner,
+  FetchActions? fetchActions,
 }) {
   final missingN = missing ?? ValueNotifier<Set<String>>(const {});
   final deniedN = denied ?? ValueNotifier<List<String>>(const []);
   final label = categoryLabelOf ?? (_) => null;
+  final scan = ScanControl();
+  // A fetch control with a FAKE runner when the test supplies one, else none
+  // (Fetch is never ready — the shape most screen tests want).
+  final fetch = FetchControl(runner: fetchRunner, scanning: scan.scanning);
   return LibraryServices(
     repository: repo,
     fixMatch: const FakeFixMatch(),
@@ -43,7 +51,8 @@ LibraryServices testLibraryServices(
     showPreferences: NoPrefs(),
     settings: const FakeSettings(),
     playback: PlaybackController(resolver: repo),
-    scan: ScanControl(),
+    scan: scan,
+    fetch: fetch,
     missingFolderPaths: missingN,
     accessIssues: deniedN,
     // No monitor behind a screen test: nothing ever changes, a refresh is a
@@ -58,6 +67,7 @@ LibraryServices testLibraryServices(
         onAddFolder: () async => (added: false, deniedLabel: null),
         onOpenAccessSettings: () async => false,
         scanning: ValueNotifier<bool>(false),
+        fetching: fetch.fetching,
         missingFolderPaths: missingN,
         accessIssues: deniedN,
         categoryLabelOf: label,
@@ -71,6 +81,17 @@ LibraryServices testLibraryServices(
       // choice, so the Next episode switch never asks).
       showPreferences: repo,
       maintenance: const MaintenanceActions.absent(),
+      fetch:
+          fetchActions ??
+          (fetchRunner == null
+              ? const FetchActions.absent()
+              : FetchActions(
+                  control: fetch,
+                  chooseScript: null,
+                  chooseFolder: null,
+                  fenceAvailable: false,
+                  realHome: '/Users/test',
+                )),
     ),
   );
 }

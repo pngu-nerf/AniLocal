@@ -6,11 +6,12 @@
 /// renaming one migrates nothing. Only [unmatchedCategoryId] is deep-linked
 /// today — the header's Unmatched tab.
 ///
-/// The seven tabs, each the answer to one question: Folders (what you own),
-/// Sources (where information comes from), Playback (what the player does on
-/// its own), Display (what the screens show), Unmatched (the worklist),
-/// Maintenance (upkeep), About.
+/// The eight tabs, each the answer to one question: Folders (what you own),
+/// Scripts (what runs on your behalf), Sources (where information comes
+/// from), Playback (what the player does on its own), Display (what the
+/// screens show), Unmatched (the worklist), Maintenance (upkeep), About.
 const String foldersCategoryId = 'folders';
+const String scriptsCategoryId = 'scripts';
 const String sourcesCategoryId = 'sources';
 const String playbackCategoryId = 'playback';
 const String displayCategoryId = 'display';

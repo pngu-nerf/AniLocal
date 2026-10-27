@@ -1,3 +1,5 @@
+import '../models/fence_rule.dart';
+import '../models/fetch_settings.dart';
 import '../models/skip_mode.dart';
 import '../models/source_preference.dart';
 
@@ -124,8 +126,24 @@ abstract interface class SettingsRepository {
   Future<double> loadPanelWidth();
   Future<void> setPanelWidth(double width);
 
+  /// Everything Settings › Scripts holds about Fetch — the script, its
+  /// approved hash, the destination folder, the fence's allow-list and the two
+  /// flags — as one value. Defaults: nothing chosen, fence on.
+  Future<FetchSettings> loadFetchSettings();
+
+  /// Choose (or clear, with null) the Fetch script. [approvedHash] is the
+  /// SHA-256 the user approved; a script set without one is not ready.
+  Future<void> setFetchScript(String? path, {String? approvedHash});
+
+  /// The library folder fetched files land in; null clears it.
+  Future<void> setFetchDestination(String? path);
+  Future<void> setFetchAllowList(List<FenceRule> rules);
+  Future<void> setFetchFenceEnabled(bool enabled);
+  Future<void> setFetchMuteNonVideo(bool mute);
+
   /// Every PREFERENCE back to its shipped default, in one transaction: the
-  /// toggles, the skip settings, both source orders, the layout sizes, and —
+  /// toggles, the skip settings, both source orders, the layout sizes, the
+  /// Fetch script with its approval, destination and allow-list, and —
   /// because the master switch owns both halves — every show's own
   /// next-episode choice, as `setHideNextEpisode(false)` would. Kept: anything
   /// that is not a preference and happens to share the store (a pasted

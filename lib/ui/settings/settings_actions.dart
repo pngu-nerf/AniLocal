@@ -7,12 +7,65 @@ import '../../domain/models/identified_episode.dart';
 import '../../domain/models/refresh_summary.dart';
 import '../../domain/models/source_descriptor.dart';
 import '../../domain/repositories/show_preferences_repository.dart';
+import '../fetch_control.dart';
 import '../metadata_failure_message.dart';
 import '../widgets/notices.dart';
 import 'sources_actions.dart';
 
 /// The one sentence every mid-scan-disabled control says.
 const String kWaitForScanTooltip = 'Wait for the scan to finish';
+
+/// …and its twin for the other library operation.
+const String kWaitForFetchTooltip = 'Wait for the fetch to finish';
+
+/// The wait sentence for whichever operation is running, or null when the
+/// control is free — ONE rule for every control the two operations disable.
+String? waitTooltipFor({required bool scanning, required bool fetching}) =>
+    scanning
+    ? kWaitForScanTooltip
+    : fetching
+    ? kWaitForFetchTooltip
+    : null;
+
+/// What Settings › Scripts needs. Closures from the composition root (the UI
+/// never imports a picker or a process); each nullable because a test has
+/// none, and the rows then say so rather than pretending.
+class FetchActions {
+  const FetchActions({
+    required this.control,
+    required this.chooseScript,
+    required this.chooseFolder,
+    required this.fenceAvailable,
+    required this.realHome,
+  });
+
+  /// No runner, no pickers — the shape every test uses.
+  const FetchActions.absent()
+    : control = null,
+      chooseScript = null,
+      chooseFolder = null,
+      fenceAvailable = false,
+      realHome = '';
+
+  /// The app-lifetime fetch state and the runner behind it.
+  final FetchControl? control;
+
+  /// The native file panel for the script; null = cancelled.
+  final Future<String?> Function()? chooseScript;
+
+  /// The native folder panel for the allow-list; null = cancelled.
+  final Future<String?> Function()? chooseFolder;
+
+  /// Whether this platform can fence a script at all.
+  final bool fenceAvailable;
+
+  /// The user's REAL home folder, for the default `~/.ssh` rule.
+  final String realHome;
+
+  /// True while a fetch runs — the twin of `scanning`.
+  ValueListenable<bool> get fetching =>
+      control?.fetching ?? const AlwaysStoppedAnimation<bool>(false);
+}
 
 /// What Settings › Maintenance needs to name, measure and reset the data
 /// folder. Closures from the composition root, so the UI holds no path logic
@@ -70,6 +123,7 @@ class SettingsActions {
     required this.scanning,
     required this.showPreferences,
     required this.maintenance,
+    required this.fetch,
   });
 
   /// True while a scan runs; Refresh metadata is disabled then (the fill path
@@ -78,6 +132,9 @@ class SettingsActions {
 
   /// The data folder's name, size and reset — see [MaintenanceActions].
   final MaintenanceActions maintenance;
+
+  /// The Fetch script, its fence and its runs — see [FetchActions].
+  final FetchActions fetch;
 
   /// Per-show preferences, read (never written) by the window: the Next
   /// episode master switch asks how many shows carry their own choice before
@@ -116,6 +173,7 @@ class SettingsActions {
     scanning: scanning,
     showPreferences: showPreferences,
     maintenance: maintenance,
+    fetch: fetch,
   );
 }
 
@@ -136,6 +194,7 @@ class SettingsDialogActions {
     required this.scanning,
     required this.showPreferences,
     required this.maintenance,
+    required this.fetch,
   });
 
   /// See [SettingsActions.scanning].
@@ -143,6 +202,9 @@ class SettingsDialogActions {
 
   /// See [SettingsActions.maintenance].
   final MaintenanceActions maintenance;
+
+  /// See [SettingsActions.fetch].
+  final FetchActions fetch;
 
   /// See [SettingsActions.showPreferences].
   final ShowPreferencesRepository showPreferences;
