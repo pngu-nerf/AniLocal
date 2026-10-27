@@ -540,6 +540,27 @@ void main() {
       );
     });
 
+    test('the scripts folder goes with it too, under the same stamp', () async {
+      // A Fetch script's home (its logs and state) belongs to the library it
+      // fetched for; a fresh cache must not inherit it.
+      final file = File('${dir.path}/cache.sqlite')..writeAsStringSync('db');
+      final scripts = Directory('${dir.path}/scripts/ab12')
+        ..createSync(recursive: true);
+      File('${scripts.path}/facts.json').writeAsStringSync('{}');
+
+      final moved = await quarantineCacheFile(
+        file,
+        scripts: Directory('${dir.path}/scripts'),
+      );
+
+      final stamp = moved.split('.broken-').last;
+      expect(Directory('${dir.path}/scripts').existsSync(), isFalse);
+      expect(
+        File('${dir.path}/scripts.broken-$stamp/ab12/facts.json').existsSync(),
+        isTrue,
+      );
+    });
+
     test('no cover directory is fine', () async {
       final file = File('${dir.path}/cache.sqlite')..writeAsStringSync('db');
       final moved = await quarantineCacheFile(

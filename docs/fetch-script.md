@@ -1,0 +1,196 @@
+# The Fetch script contract (API 1)
+
+AniLocal can press one button for you: **Fetch** the next episode of a show you are
+watching. It does not know how. You write a small program — a shell script, a Python
+file, anything your computer can run — and AniLocal runs it with the facts about the
+episode. Where the file comes from is entirely your program's business: your NAS, your
+archive, your own server. AniLocal passes facts, runs your program once per episode,
+and then rescans the folder. Nothing in AniLocal names, ships or links a source, and
+nothing fetches unless you press the button.
+
+This page is the whole of what your script is told and what AniLocal expects back.
+
+## What runs, and where
+
+- The script is the file you chose in **Settings › Scripts**. On macOS and Linux it is
+  executed directly, so it needs a `#!` line and the executable bit (`chmod +x`). On
+  Windows a `.ps1` runs through PowerShell; other files run as themselves.
+- AniLocal pins the script by its SHA-256. If the file changes, Fetch disappears until
+  you review and approve it again.
+- **Working directory:** the folder the script file is in.
+- **Home:** each script gets its own folder under AniLocal's data folder,
+  `scripts/<hash>/`. While it runs, `HOME` and `TMPDIR` point there (when that path is
+  plain ASCII), so tools that honour them keep their caches and state out of your real
+  home. Keep your own logs and state there too. **Reset library cache** sets this folder
+  aside with the rest.
+- One episode per run. A "fetch the whole season" is AniLocal calling your script once
+  per episode, rescanning between runs.
+
+## What your script receives
+
+### `facts.json` — the facts, as the first argument
+
+The path to a JSON file is `$1`. Everything is in it, including anything that may not be
+plain ASCII (titles, paths):
+
+```json
+{
+  "api": 1,
+  "dryRun": false,
+  "episode": 4,
+  "show": {
+    "titles": { "romaji": "Kaguya-sama", "english": "Kaguya-sama: Love Is War", "native": "かぐや様は告らせたい" },
+    "ids": { "anilist": 101921, "mal": 37999, "kitsu": null, "anidb": null },
+    "format": "TV",
+    "episodeCount": 12
+  },
+  "destination": "/Volumes/Local/anime",
+  "showDirectory": "/Volumes/Local/anime/Kaguya-sama",
+  "filesPresent": ["/Volumes/Local/anime/Kaguya-sama/Kaguya-sama - 01.mkv"],
+  "scriptHome": "/Users/me/Library/Application Support/anilocal/scripts/3f2a9c…"
+}
+```
+
+- `episode` is the AniList-numbered position within this show (season), not an absolute
+  number across seasons. AniLocal does not know absolute offsets; your script does the
+  mapping if your source needs it.
+- `destination` is the library folder you chose for fetched files. Put the file there.
+  `showDirectory` is the show's existing folder inside it, when there is one — a good
+  place to drop the episode beside its siblings. It is null when the show has no files
+  there yet; make a folder if you like.
+- `filesPresent` lets you skip what is already there.
+- `dryRun` is true for **Test run** in Settings: do everything except fetch, and say so.
+
+### Environment variables — the ASCII mirror
+
+For a one-line script these are handy. They carry only numbers and ids; titles and
+paths are JSON-only, because an environment value that is not ASCII can fail to start
+the process.
+
+| Variable | Value |
+|---|---|
+| `ANILOCAL_FETCH_API` | `1` |
+| `ANILOCAL_EPISODE` | the episode position |
+| `ANILOCAL_EPISODE_COUNT` | the show's episode count, when known |
+| `ANILOCAL_ID_ANILIST` / `_MAL` / `_KITSU` / `_ANIDB` | each id, when known |
+| `ANILOCAL_DRY_RUN` | `1` or `0` |
+| `HOME`, `TMPDIR` | your script's home folder (when ASCII) |
+
+### Standard input
+
+Closed. A script that waits for input will get end-of-file at once.
+
+## What AniLocal expects back
+
+- **Exit code 0** means done. Anything else is a failure and is shown with the last
+  lines of what you printed.
+- **Write the file completely, then rename it into place.** AniLocal lists the
+  destination before and after the run, and a half-written file that lands under its
+  final name would be reported as an arrival and could be scanned mid-write.
+- **Block until the file is complete.** If your script hands off to a background
+  downloader and exits, AniLocal sees nothing arrive and says so.
+
+### Optional status lines
+
+Print these on standard output, exactly in this form, and AniLocal shows them live.
+Everything else you print goes into a short tail (the last 60 lines) shown in the
+report — never into AniLocal's log.
+
+| Line | Meaning |
+|---|---|
+| `anilocal: status <text>` | one line of what you are doing (cut at 120 characters) |
+| `anilocal: progress <0–100>` | a percentage |
+| `anilocal: file <path>` | a file you wrote — information for the report; AniLocal trusts its own listing |
+| `anilocal: log <path>` | your own log file, for a Reveal button |
+
+### Cancel
+
+Cancel sends `SIGTERM`, then `SIGKILL` five seconds later. Trap `TERM` to clean up a
+partial file. Your script's own children (`scp`, `rsync`) are not signalled by
+AniLocal — `exec` the transfer, or forward the signal in your trap.
+
+## Declaring what you need (shown at approval)
+
+The fence (below) lets your script see only the folders listed in Settings › Scripts.
+Your script may **ask for** more in comment lines at the top, which AniLocal shows at
+approval the way an app shows the permissions it requests:
+
+```sh
+#!/bin/sh
+# anilocal: read /Volumes/NAS/anime
+# anilocal: write /Users/me/Movies/incoming
+```
+
+Only the first 60 lines are read, only `# anilocal: read <path>` and
+`# anilocal: write <path>`, and reading stops at the first line that is code. These are
+requests: the fence enforces the list the user approved, whatever the script says.
+
+## The fence: what it is and is not
+
+On macOS the script runs inside an OS restriction (the system sandbox profile
+mechanism) that refuses file access outside the folders listed in Settings › Scripts.
+By default that is: the destination and the script's home (read and write), your other
+library folders and `~/.ssh` (read-only). You can add folders and turn the fence off.
+
+What it guarantees: a write or read outside the list fails with "Operation not
+permitted" before it happens, and AniLocal never looks at the content either way.
+
+What it does not guarantee:
+
+- **Network is open.** It is the point of a fetch script. A malicious script can still
+  read what it is allowed to read and send it anywhere.
+- **The per-user temp area is writable** (`/private/var/folders`), because tools need
+  it. That area holds other apps' caches too.
+- **Metadata is readable** everywhere: a script can see that a path exists.
+- `HOME` pointing at the script's home is a convenience, not isolation. OpenSSH, for
+  one, finds `~/.ssh` through the user database, which is why `~/.ssh` is in the default
+  list. macOS's `mktemp` ignores `TMPDIR`.
+- **Windows has no fence.** Linux's arrives with its port. The Settings row says which
+  applies.
+
+So the warning you see when approving a script stands regardless: it is unverified
+third-party code that runs as you. Read it before you approve it.
+
+## First connection to your NAS
+
+With `~/.ssh` read-only, `ssh` cannot add a new host to `known_hosts`. Connect to the
+NAS once from a terminal first, then AniLocal's runs will find the host already known.
+
+## The one example in this repository: copy from a NAS over SSH
+
+```sh
+#!/bin/sh
+# Fetch one episode from my NAS archive into the AniLocal destination.
+# anilocal: read /Volumes/NAS/archive
+set -eu
+
+FACTS="$1"
+EP="$ANILOCAL_EPISODE"
+DEST=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["destination"])' "$FACTS")
+SHOWDIR=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["showDirectory"] or d["destination"])' "$FACTS")
+TITLE=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["show"]["titles"]["romaji"])' "$FACTS")
+
+if [ "$ANILOCAL_DRY_RUN" = "1" ]; then
+  echo "anilocal: status Would copy '$TITLE' episode $EP into $SHOWDIR"
+  exit 0
+fi
+
+mkdir -p "$SHOWDIR"
+echo "anilocal: status Copying episode $EP of $TITLE from the NAS"
+NAME="$TITLE - $(printf '%02d' "$EP").mkv"
+PART="$SHOWDIR/.$NAME.part"
+
+# The archive keeps "<Title>/<Title> - NN.mkv"; adjust to yours. Run the
+# transfer as a child so Cancel (SIGTERM) can be forwarded to it and the
+# partial file removed.
+scp -q "nas:/archive/$TITLE/$NAME" "$PART" &
+CHILD=$!
+trap 'kill -TERM "$CHILD" 2>/dev/null; rm -f "$PART"; exit 143' TERM INT
+wait "$CHILD"
+
+mv "$PART" "$SHOWDIR/$NAME"
+echo "anilocal: file $SHOWDIR/$NAME"
+```
+
+Everything about where files live, how they are named and how the transfer happens is
+in your script. AniLocal only passed the facts and pressed Go.

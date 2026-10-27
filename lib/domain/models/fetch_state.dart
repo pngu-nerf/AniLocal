@@ -1,5 +1,8 @@
 import 'package:equatable/equatable.dart';
 
+import 'metadata_failure.dart';
+import 'user_facing_failure.dart';
+
 /// What the Fetch runner is doing right now. Plain Dart (no Flutter): the UI
 /// wraps it in a `ValueNotifier`, the domain rule in `watch_order.dart` reads
 /// it to decide which verb a card shows.
@@ -62,4 +65,32 @@ class FetchRunning extends FetchState {
     status,
     dryRun,
   ];
+}
+
+/// A fetch was asked for while a scan or refresh runs. One library operation
+/// at a time, by decision: the scan's rescan and the fetch's arrival diff
+/// would otherwise race over the same folder.
+class FetchBlockedByScan implements Exception, UserFacingFailure {
+  const FetchBlockedByScan();
+
+  @override
+  MetadataFailure? get failure => null;
+
+  @override
+  String get userMessage =>
+      'A scan is running — wait for it to finish before fetching.';
+}
+
+/// A fetch was asked for while another fetch runs. One script at a time: the
+/// "fetching" verb marks only the running episode, every other card still
+/// offers Fetch, so the control must refuse the second.
+class FetchAlreadyRunning implements Exception, UserFacingFailure {
+  const FetchAlreadyRunning();
+
+  @override
+  MetadataFailure? get failure => null;
+
+  @override
+  String get userMessage =>
+      'A fetch is already running — wait for it to finish.';
 }

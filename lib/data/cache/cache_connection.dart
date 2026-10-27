@@ -45,11 +45,18 @@ const List<String> kDatabaseSidecars = ['', '-wal', '-shm', '-journal'];
 Future<String> quarantineCacheDatabase() async => quarantineCacheFile(
   await cacheDatabaseFile(),
   art: await coverArtDirectory(),
+  scripts: await scriptsDirectory(),
 );
 
-/// [quarantineCacheDatabase] for a given file (and cover directory) — the
-/// testable half.
-Future<String> quarantineCacheFile(File file, {Directory? art}) async {
+/// [quarantineCacheDatabase] for a given file (and cover and scripts
+/// directories) — the testable half. `scripts/` goes with the rest under the
+/// same stamp: a Fetch script's home folder (logs, state) belongs to the
+/// library it fetched for, and must not be left for a fresh one to inherit.
+Future<String> quarantineCacheFile(
+  File file, {
+  Directory? art,
+  Directory? scripts,
+}) async {
   final stamp = DateTime.now()
       .toIso8601String()
       .replaceAll(':', '-')
@@ -63,11 +70,15 @@ Future<String> quarantineCacheFile(File file, {Directory? art}) async {
   if (art != null && await art.exists()) {
     await art.rename('${art.path}.broken-$stamp');
   }
+  if (scripts != null && await scripts.exists()) {
+    await scripts.rename('${scripts.path}.broken-$stamp');
+  }
   return target;
 }
 
 /// The app's data folder — everything it keeps lives under here: the cache
-/// database, `art/`, `logs/`, and the cross-database id map directly inside.
+/// database, `art/`, `logs/`, `scripts/` (each Fetch script's own home) and
+/// the cross-database id map directly inside.
 /// Named to the user by Settings › Maintenance.
 Future<Directory> dataDirectory() async {
   final support = await getApplicationSupportDirectory();
@@ -93,6 +104,18 @@ Future<Directory> coverArtDirectory() async {
 Future<Directory> logsDirectory() async {
   final support = await getApplicationSupportDirectory();
   final dir = Directory('${support.path}/anilocal/logs');
+  if (!await dir.exists()) {
+    await dir.create(recursive: true);
+  }
+  return dir;
+}
+
+/// Where each Fetch script gets its own folder (`scripts/<hash>/`) for logs
+/// and state — also its HOME and TMPDIR while it runs. Beside the cache, so
+/// the data folder's size counts it and the reset sets it aside.
+Future<Directory> scriptsDirectory() async {
+  final support = await getApplicationSupportDirectory();
+  final dir = Directory('${support.path}/anilocal/scripts');
   if (!await dir.exists()) {
     await dir.create(recursive: true);
   }

@@ -26,6 +26,31 @@ void main() {
       await root.delete(recursive: true);
     });
 
+    test(
+      'statFiles lists EVERY file (the fetch arrival diff), same walk',
+      () async {
+        // The fetch report has to see a non-video arrival to flag it; the
+        // scan never does. Same walk, same blind spots: dot-folders skipped.
+        final all = await const FileSystemFolderScanner().statFiles(root.path);
+        expect(all.keys.map((p) => p.split('/').last).toSet(), {
+          'A - 01.mkv',
+          'A - 02.mkv',
+          'B - 01.mp4',
+          'notes.txt',
+        });
+        expect(all['${root.path}/notes.txt']!.size, 'skip me'.length);
+        expect(
+          FileSystemFolderScanner.isVideoOrSubtitleName('Show - 04.ASS'),
+          isTrue,
+        );
+        expect(
+          FileSystemFolderScanner.isVideoOrSubtitleName('notes.txt'),
+          isFalse,
+        );
+        expect(FileSystemFolderScanner.isVideoOrSubtitleName('noext'), isFalse);
+      },
+    );
+
     test('matches the inline walk, file for file and byte for byte', () async {
       const scanner = FileSystemFolderScanner();
       final inline = <String, FileSig>{};

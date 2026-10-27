@@ -1,11 +1,14 @@
 import 'dart:io';
 import 'dart:isolate';
 import '../../diagnostics/app_log.dart';
+import '../../domain/fetch_arrivals.dart' show FileSignature;
 import '../../domain/paths.dart';
 
 /// A file's identity fingerprint: what the scan compares to decide whether
-/// the bytes changed. Plain values, so it crosses an isolate boundary.
-typedef FileSig = ({int size, int modifiedMs});
+/// the bytes changed. Plain values, so it crosses an isolate boundary. ONE
+/// definition — the domain's `FileSignature` — so the fetch's arrival diff and
+/// the scan speak the same type.
+typedef FileSig = FileSignature;
 
 /// Walks a library folder and finds video files. Behind an interface so the
 /// traversal strategy is swappable and testable.
@@ -54,11 +57,42 @@ class FileSystemFolderScanner extends FolderScanner {
     '.m2ts',
   };
 
+  /// Subtitle sidecars a script may legitimately drop beside an episode.
+  /// Not scanned as library files; recognised so the fetch report does not
+  /// flag them as "not a video".
+  static const Set<String> subtitleExtensions = {
+    '.ass',
+    '.ssa',
+    '.srt',
+    '.sub',
+    '.vtt',
+  };
+
+  /// Video or subtitle, by extension (case-insensitive).
+  static bool isVideoOrSubtitleName(String name) {
+    final dot = name.lastIndexOf('.');
+    if (dot < 0) return false;
+    final ext = name.substring(dot).toLowerCase();
+    return videoExtensions.contains(ext) || subtitleExtensions.contains(ext);
+  }
+
   @override
   Future<List<String>> findVideoFiles(String folderPath) async {
-    final walk = await _walk(folderPath);
+    final walk = await _walk(folderPath, _isVideoName);
     _logSkipped(walk.skipped);
     return walk.files;
+  }
+
+  /// EVERY file under [folderPath] (not only video) with its fingerprint, off
+  /// the UI isolate — the fetch's before/after listing, which has to see a
+  /// non-video arrival to flag it. Same walk as [statVideoFiles], same blind
+  /// spots: dot-files and dot-folders are skipped, folder links not followed.
+  Future<Map<String, FileSig>> statFiles(String folderPath) async {
+    final result = await Isolate.run(
+      () => _walkAndStat(folderPath, _acceptAll),
+    );
+    _logSkipped(result.skipped);
+    return result.files;
   }
 
   /// The walk AND the 8,000 stats on another isolate. The UI isolate used to
@@ -70,7 +104,9 @@ class FileSystemFolderScanner extends FolderScanner {
   /// `AppLog` is per-isolate.
   @override
   Future<Map<String, FileSig>> statVideoFiles(String folderPath) async {
-    final result = await Isolate.run(() => _walkAndStat(folderPath));
+    final result = await Isolate.run(
+      () => _walkAndStat(folderPath, _isVideoName),
+    );
     _logSkipped(result.skipped);
     return result.files;
   }
@@ -87,6 +123,7 @@ class FileSystemFolderScanner extends FolderScanner {
   /// that could not be listed. Runs on whichever isolate calls it.
   static Future<({List<String> files, List<String> skipped})> _walk(
     String folderPath,
+    bool Function(String name) accept,
   ) async {
     final root = Directory(folderPath);
     if (!await root.exists()) {
@@ -108,6 +145,7 @@ class FileSystemFolderScanner extends FolderScanner {
       files,
       pending,
       skipped,
+      accept,
     );
 
     // Descendant listings are tolerant: skip an unreadable subdir and keep
@@ -121,7 +159,7 @@ class FileSystemFolderScanner extends FolderScanner {
         skipped.add(dir.path);
         continue;
       }
-      _collect(entries, files, pending, skipped);
+      _collect(entries, files, pending, skipped, accept);
     }
 
     files.sort();
@@ -129,8 +167,8 @@ class FileSystemFolderScanner extends FolderScanner {
   }
 
   static Future<({Map<String, FileSig> files, List<String> skipped})>
-  _walkAndStat(String folderPath) async {
-    final walk = await _walk(folderPath);
+  _walkAndStat(String folderPath, bool Function(String name) accept) async {
+    final walk = await _walk(folderPath, accept);
     final out = <String, FileSig>{};
     for (final path in walk.files) {
       final stat = await File(path).stat();
@@ -146,15 +184,17 @@ class FileSystemFolderScanner extends FolderScanner {
     return (files: out, skipped: walk.skipped);
   }
 
-  /// Add video files from [entries] to [files], and queue non-hidden
+  /// Add the files [accept]s from [entries] to [files], and queue non-hidden
   /// subdirectories onto [pending]. Hidden entries (names starting with `.`)
   /// are skipped BEFORE descending — this is what excludes the volume-root
-  /// system dirs without ever trying to read them.
+  /// system dirs without ever trying to read them. [accept] is a static
+  /// function so the walk stays sendable to another isolate.
   static void _collect(
     List<FileSystemEntity> entries,
     List<String> files,
     List<Directory> pending,
     List<String> skipped,
+    bool Function(String name) accept,
   ) {
     for (final entity in entries) {
       final name = basenameOf(entity.path);
@@ -162,7 +202,7 @@ class FileSystemFolderScanner extends FolderScanner {
       if (entity is Directory) {
         pending.add(entity);
       } else if (entity is File) {
-        if (_isVideoName(name)) files.add(entity.path);
+        if (accept(name)) files.add(entity.path);
       } else if (entity is Link) {
         // A symlink was neither a File nor a Directory to the walk, so it was
         // skipped without a word. A link TO a file is a file the player can
@@ -170,7 +210,7 @@ class FileSystemFolderScanner extends FolderScanner {
         // library shows the name the user gave it. A link to a folder is not
         // followed (a cycle would never end) but is reported, not swallowed.
         final target = FileSystemEntity.typeSync(entity.path);
-        if (target == FileSystemEntityType.file && _isVideoName(name)) {
+        if (target == FileSystemEntityType.file && accept(name)) {
           files.add(entity.path);
         } else if (target == FileSystemEntityType.directory) {
           skipped.add('${entity.path} (a link to a folder — not followed)');
@@ -178,6 +218,8 @@ class FileSystemFolderScanner extends FolderScanner {
       }
     }
   }
+
+  static bool _acceptAll(String _) => true;
 
   static bool _isVideoName(String name) {
     final dot = name.lastIndexOf('.');
