@@ -15,7 +15,7 @@ class _Resolver implements WatchOrderRepository {
   Completer<void>? gate;
 
   @override
-  Future<Map<int, Episode>> upNextBySeries() => throw UnimplementedError();
+  Future<int?> furthestWatched(int seriesId) => throw UnimplementedError();
 
   @override
   Future<NextResult> nextEpisode(Episode current) async {

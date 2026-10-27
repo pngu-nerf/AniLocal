@@ -80,7 +80,7 @@ class _WatchOrder implements WatchOrderRepository {
   final gates = <int, Completer<void>>{};
 
   @override
-  Future<Map<int, Episode>> upNextBySeries() => throw UnimplementedError();
+  Future<int?> furthestWatched(int seriesId) => throw UnimplementedError();
 
   @override
   Future<NextResult> nextEpisode(Episode current) async {

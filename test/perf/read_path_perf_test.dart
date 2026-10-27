@@ -104,7 +104,11 @@ void main() {
     );
     expect(bySeries.values.fold<int>(0, (a, b) => a + b.length), files);
     await measure('continueWatching', r.n, r.repo.continueWatching);
-    await measure('upNextBySeries', r.n, r.repo.upNextBySeries);
+    await measure(
+      'furthestWatched(one show)',
+      r.n,
+      () => r.repo.furthestWatched(300),
+    );
     await measure('unmatchedFiles', r.n, r.repo.unmatchedFiles);
     await measure('allHiddenEpisodes', r.n, r.repo.allHiddenEpisodes);
     final one = await measure(
@@ -118,10 +122,9 @@ void main() {
       r.n,
       () => r.repo.nextEpisode(one.first),
     );
-    await measure('library _reload equivalent (5 reads)', r.n, () async {
+    await measure('library _reload equivalent (4 reads)', r.n, () async {
       await r.repo.allSeries();
       await r.repo.continueWatching();
-      await r.repo.upNextBySeries();
       await r.repo.unmatchedFiles();
       await r.repo.episodesBySeries();
     });

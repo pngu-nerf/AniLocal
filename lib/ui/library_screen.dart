@@ -15,6 +15,7 @@ import '../domain/models/library_snapshot.dart';
 import '../domain/models/series.dart';
 import '../domain/models/sync_control.dart';
 import '../domain/models/sync_summary.dart';
+import '../domain/watch_order.dart';
 import 'access_recovery.dart';
 import 'fix_match_flow.dart';
 import 'library/continue_watching_panel.dart';
@@ -166,9 +167,9 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
   String _query = '';
   // Drives the chunky XP scrollbar over the grid.
   final ScrollController _gridScroll = ScrollController();
-  // seriesId -> the next episode to watch. Loaded async; cards show their
-  // "Next" affordance once it arrives.
-  Map<int, Episode> _upNext = {};
+  // seriesId -> the one action its card offers (Continue / Next / …), decided
+  // by the ONE domain rule over the snapshot. Null entries show no strip.
+  Map<int, EpisodeAction?> _actions = {};
   // seriesId -> the set of library folders its sources live under. Greying is
   // a pure function of this + the live missing-folder set (recomputed in the
   // grid's ValueListenableBuilder, so toggling missing state needs no re-fetch).
@@ -266,7 +267,8 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
   void _reload() {
     final generation = ++_reloadGeneration;
     // ONE read for everything the screen shows — the series, every card's
-    // episodes, continue-watching, up-next, the unmatched count — assigned ON
+    // episodes, continue-watching, where each show was watched to, the
+    // unmatched count — assigned ON
     // ARRIVAL so the current library stays on screen while the new one loads
     // (CLAUDE.md, "never clear known content"). Five separate reads used to
     // load the same tables five times per repaint; docs/performance.md has the
@@ -290,7 +292,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
           _series = snapshot.series;
           _loadError = null;
           _continueEntries = snapshot.continueWatching;
-          _upNext = snapshot.upNext;
+          _actions = stats.actions;
           _folderCount = snapshot.folderCount;
           _sourceFoldersBySeries = stats.folders;
           _downloadCounts = stats.counts;
@@ -315,12 +317,15 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
   }
 
   /// Per-series stats for the grid, derived from the snapshot: the library
-  /// folders each show's sources occupy (for greying), and the downloaded-
-  /// episode tally for the card's "⬇N of M +X" line. Pure.
+  /// folders each show's sources occupy (for greying), the downloaded-episode
+  /// tally for the card's "⬇N of M +X" line, and each card's ONE action
+  /// (the domain rule over the show's episodes and its furthest-watched
+  /// position). Pure.
   static ({
     Map<int, Set<String>> folders,
     Map<int, DownloadTally> counts,
     Map<int, int> highest,
+    Map<int, EpisodeAction?> actions,
   })
   _statsFrom(
     LibrarySnapshot snapshot,
@@ -330,8 +335,15 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
     final folders = <int, Set<String>>{};
     final counts = <int, DownloadTally>{};
     final highest = <int, int>{};
+    final actions = <int, EpisodeAction?>{};
     for (final s in snapshot.series) {
       final eps = snapshot.episodesBySeries[s.seriesId] ?? const <Episode>[];
+      actions[s.seriesId] = episodeActionFor(
+        series: s,
+        furthestWatched: snapshot.furthestWatched[s.seriesId],
+        present: eps,
+        hidden: hidden[s.seriesId] ?? const <int>{},
+      );
       folders[s.seriesId] = {
         for (final e in eps)
           for (final src in e.sources) src.folderPath,
@@ -357,7 +369,27 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
         airedThrough: airedThrough,
       );
     }
-    return (folders: folders, counts: counts, highest: highest);
+    return (
+      folders: folders,
+      counts: counts,
+      highest: highest,
+      actions: actions,
+    );
+  }
+
+  /// A card's strip was pressed: dispatch on the verb. Continue and Next play
+  /// the episode in hand; the other verbs arrive with the Fetch feature.
+  Future<void> _onCardAction(EpisodeAction action, Series series) async {
+    switch (action.verb) {
+      case ActionVerb.resume:
+      case ActionVerb.next:
+        final target = action.target;
+        if (target != null) await _play(target, series);
+      case ActionVerb.fetch:
+      case ActionVerb.scan:
+      case ActionVerb.fetching:
+        break;
+    }
   }
 
   HeaderHooks get _header =>
@@ -384,7 +416,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
       header: _header,
       onSettings: _openSettings,
     );
-    _reload(); // progress/watched/up-next may have changed
+    _reload(); // progress/watched/the card's action may have changed
   }
 
   Future<void> _playFromContinue(ContinueWatching entry) =>
@@ -736,7 +768,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
                         series: series[i],
                         services: _services,
                         header: _header,
-                        nextEpisode: _upNext[series[i].seriesId],
+                        action: _actions[series[i].seriesId],
                         downloaded: _downloadCounts[series[i].seriesId],
                         airing: _airingEnabled
                             ? airingStateFor(
@@ -747,7 +779,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
                               )
                             : null,
                         unavailable: seriesUnavailable(folders, missing),
-                        onPlay: _play,
+                        onAction: _onCardAction,
                         onReturn: _reload,
                       );
                     },

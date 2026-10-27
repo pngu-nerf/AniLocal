@@ -102,31 +102,45 @@ void main() {
     );
   });
 
-  group('upNextBySeries', () {
-    test(
-      'a started series -> the episode after the furthest watched',
-      () async {
-        await seed(
-          [_series(1, episodeCount: 12)],
-          [_file(1, 1), _file(1, 2), _file(1, 3)],
-        );
-        await markWatched(1, 1);
-        final up = await repo.upNextBySeries();
-        expect(up[1], isNotNull);
-        expect(up[1]!.number, 2);
-      },
-    );
-
-    test('an unstarted series is absent (no watched episodes)', () async {
-      await seed([_series(1, episodeCount: 12)], [_file(1, 1), _file(1, 2)]);
-      expect((await repo.upNextBySeries()).containsKey(1), isFalse);
+  group('furthestWatched', () {
+    test('the furthest watched anchor of a started series', () async {
+      await seed(
+        [_series(1, episodeCount: 12)],
+        [_file(1, 1), _file(1, 2), _file(1, 3)],
+      );
+      await markWatched(1, 1);
+      expect(await repo.furthestWatched(1), 1);
+      await markWatched(1, 3);
+      expect(await repo.furthestWatched(1), 3);
     });
 
-    test('a caught-up series is absent (nothing within-season next)', () async {
+    test('an unstarted series -> null', () async {
       await seed([_series(1, episodeCount: 12)], [_file(1, 1), _file(1, 2)]);
+      expect(await repo.furthestWatched(1), isNull);
+    });
+
+    test('a watch row whose FILE is gone still counts', () async {
+      // Watched 1 and 2, then deleted both files; only 3 remains. The watch
+      // rows outlive the files, so the viewer is still "at 2".
+      await seed(
+        [_series(1, episodeCount: 12)],
+        [_file(1, 1), _file(1, 2), _file(1, 3)],
+      );
       await markWatched(1, 1);
-      await markWatched(1, 2); // watched the last one we have
-      expect((await repo.upNextBySeries()).containsKey(1), isFalse);
+      await markWatched(1, 2);
+      await seed([_series(1, episodeCount: 12)], [_file(1, 3)]);
+      expect(await repo.furthestWatched(1), 2);
+      expect((await repo.snapshot()).furthestWatched[1], 2);
+    });
+
+    test('the snapshot carries the same fact for every show at once', () async {
+      await seed(
+        [_series(1, episodeCount: 12), _series(2, episodeCount: 12)],
+        [_file(1, 1), _file(1, 2), _file(2, 1)],
+      );
+      await markWatched(1, 2);
+      final snap = await repo.snapshot();
+      expect(snap.furthestWatched, {1: 2});
     });
   });
 }

@@ -1,0 +1,65 @@
+import 'package:equatable/equatable.dart';
+
+/// What the Fetch runner is doing right now. Plain Dart (no Flutter): the UI
+/// wraps it in a `ValueNotifier`, the domain rule in `watch_order.dart` reads
+/// it to decide which verb a card shows.
+sealed class FetchState extends Equatable {
+  const FetchState();
+}
+
+/// Nothing is being fetched.
+class FetchIdle extends FetchState {
+  const FetchIdle();
+
+  @override
+  List<Object?> get props => const [];
+}
+
+/// A script is running for ONE episode of ONE show. [progress] and [status]
+/// are whatever the script reported through the protocol lines (null until it
+/// does); they are information, never a promise.
+class FetchRunning extends FetchState {
+  const FetchRunning({
+    required this.seriesId,
+    required this.episode,
+    required this.startedAt,
+    this.progress,
+    this.status,
+    this.dryRun = false,
+  });
+
+  final int seriesId;
+
+  /// The anchored episode position being fetched.
+  final int episode;
+  final DateTime startedAt;
+
+  /// 0–100 when the script reported it.
+  final int? progress;
+  final String? status;
+
+  /// A Test run from Settings: the script was told not to fetch anything.
+  final bool dryRun;
+
+  bool isFor(int seriesId, int episode) =>
+      this.seriesId == seriesId && this.episode == episode;
+
+  FetchRunning copyWith({int? progress, String? status}) => FetchRunning(
+    seriesId: seriesId,
+    episode: episode,
+    startedAt: startedAt,
+    progress: progress ?? this.progress,
+    status: status ?? this.status,
+    dryRun: dryRun,
+  );
+
+  @override
+  List<Object?> get props => [
+    seriesId,
+    episode,
+    startedAt,
+    progress,
+    status,
+    dryRun,
+  ];
+}

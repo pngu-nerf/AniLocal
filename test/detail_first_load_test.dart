@@ -4,6 +4,7 @@ import 'package:anilocal/domain/models/episode.dart';
 import 'package:anilocal/domain/models/series.dart';
 import 'package:anilocal/domain/models/source_descriptor.dart';
 import 'package:anilocal/domain/models/titles.dart';
+import 'package:anilocal/domain/watch_order.dart';
 import 'package:anilocal/ui/routes.dart';
 import 'package:anilocal/ui/series_detail_screen.dart';
 import 'package:flutter/material.dart';
@@ -38,9 +39,8 @@ List<Episode> _episodes() => [
 ];
 
 /// The show page's repository: three episodes on series 7 unless a test
-/// supplies its own, with `upNextBySeries` pre-answered the way the real
-/// repository would (furthest watched is 2, so next is anchor 3) — a test
-/// checks the page's own derivation against it.
+/// supplies its own. `furthestWatched` is derived from the episodes' watched
+/// flags (furthest watched is 2, so the action is Next at anchor 3).
 FakeLibraryRepository _repo({
   Completer<List<Episode>>? episodesCompleter,
   List<Episode>? episodes,
@@ -48,7 +48,6 @@ FakeLibraryRepository _repo({
   series: [_series()],
   episodes: {7: episodes ?? _episodes()},
   episodesCompleter: episodesCompleter,
-  upNext: {7: _episodes()[2]},
 );
 
 Widget _app(FakeLibraryRepository repo) {
@@ -105,42 +104,52 @@ void main() {
 
     expect(
       repo.calls,
-      isNot(contains('upNextBySeries')),
+      contains('furthestWatched'),
       reason:
-          'upNextBySeries rebuilds every series logical-episode map to read '
-          'one entry; next-episode is derivable from the list already loaded',
+          'the page reads ONE indexed watch-state fact beside its episode '
+          'list; it never loads the whole library for one entry',
     );
+    expect(repo.calls, isNot(contains('snapshot')));
   });
 
-  testWidgets('the derived next episode matches what upNextBySeries would have '
-      'returned', (tester) async {
+  testWidgets('the derived action is the shared rule over the same inputs', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
     final repo = _repo();
-    // The old query's answer for this series, computed by the real repository
-    // semantics: furthest watched is 2, so next is the episode at anchor 3.
-    final expected = (await repo.upNextBySeries())[7]!;
+    // Furthest watched is 2, so the rule says Next at anchor 3.
+    final expected = episodeActionFor(
+      series: _series(),
+      furthestWatched: await repo.furthestWatched(7),
+      present: _episodes(),
+      hidden: const {},
+    );
     repo.calls.clear();
 
     await tester.pumpWidget(_app(repo));
     await tester.pumpAndSettle();
 
     final state = tester.state(find.byType(SeriesDetailScreen));
-    final derived = (state as dynamic).debugNextEpisode as Episode?;
+    final derived = (state as dynamic).debugAction as EpisodeAction?;
     expect(derived, isNotNull);
-    expect(derived!.anchoredNumber, expected.anchoredNumber);
-    expect(derived.number, expected.number);
-    expect(derived.watched, isFalse);
+    expect(derived, expected);
+    expect(derived!.verb, ActionVerb.next);
+    expect(derived.episode, 3);
+    expect(derived.target?.watched, isFalse);
   });
 
-  group('the derivation matches upNextBySeries across its branches', () {
-    // upNextBySeries: furthest WATCHED anchor -> the episode at anchor+1, shown
-    // only if it exists and is unwatched. These drive each branch of that rule
-    // through the real screen.
-    Future<Episode?> derived(WidgetTester tester, List<Episode> eps) async {
+  group('the derivation follows the rule across its branches', () {
+    // furthest WATCHED anchor -> the episode at anchor+1 when it is in hand;
+    // nothing watched -> a part-watched episode, else nothing. These drive the
+    // branches through the real screen.
+    Future<EpisodeAction?> derived(
+      WidgetTester tester,
+      List<Episode> eps,
+    ) async {
       tester.view.physicalSize = const Size(1400, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -148,7 +157,7 @@ void main() {
       await tester.pumpWidget(_app(_repo(episodes: eps)));
       await tester.pumpAndSettle();
       final state = tester.state(find.byType(SeriesDetailScreen));
-      return (state as dynamic).debugNextEpisode as Episode?;
+      return (state as dynamic).debugAction as EpisodeAction?;
     }
 
     Episode ep(int n, {bool watched = false}) => Episode(
@@ -165,7 +174,11 @@ void main() {
       expect(await derived(tester, [ep(1), ep(2), ep(3)]), isNull);
     });
 
-    testWidgets('caught up -> no next', (tester) async {
+    testWidgets('caught up with no Fetch configured -> nothing', (
+      tester,
+    ) async {
+      // The show has no episode count here, so there is no window past the
+      // highest owned episode: nothing is missing, nothing to offer.
       final all = [ep(1, watched: true), ep(2, watched: true)];
       expect(await derived(tester, all), isNull);
     });
@@ -176,7 +189,8 @@ void main() {
       // Watched 1 and 3 (2 skipped): furthest is 3, so next is 4 — NOT 2.
       final eps = [ep(1, watched: true), ep(2), ep(3, watched: true), ep(4)];
       final next = await derived(tester, eps);
-      expect(next?.anchoredNumber, 4);
+      expect(next?.episode, 4);
+      expect(next?.target?.anchoredNumber, 4);
     });
 
     testWidgets('no episode after the furthest watched -> no next', (

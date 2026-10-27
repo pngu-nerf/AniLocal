@@ -16,12 +16,13 @@ import 'package:anilocal/domain/repositories/show_preferences_repository.dart';
 import 'package:anilocal/domain/repositories/source_selection_repository.dart';
 import 'package:anilocal/domain/repositories/watch_order_repository.dart';
 import 'package:anilocal/domain/repositories/watch_state_repository.dart';
+import 'package:anilocal/domain/watch_order.dart';
 
 /// The ONE in-memory stand-in for the six repository interfaces `AniLocalApp`
 /// and the show page take. Screen tests hand the same instance to every slot.
 ///
 /// Reads come from plain mutable fields ([series], [folders], [episodes],
-/// [continuing], [upNext]) so a test can seed a library in the constructor
+/// [continuing], [furthestWatchedOverride]) so a test can seed a library in the constructor
 /// AND mutate it mid-test to simulate a scan; writes that the fakes used to
 /// no-op still no-op, except the folder set, which mutates [folders] so a
 /// test can watch the app react to a changed set. Every read records its
@@ -41,13 +42,13 @@ class FakeLibraryRepository
     Map<int, List<Episode>> episodes = const {},
     this.episodesCompleter,
     List<ContinueWatching> continuing = const [],
-    Map<int, Episode> upNext = const {},
+    Map<int, int>? furthestWatched,
     Map<int, ShowPreferences> preferences = const {},
   }) : series = [...series],
        folders = [...folders],
        episodes = {...episodes},
        continuing = [...continuing],
-       upNext = {...upNext},
+       furthestWatchedOverride = furthestWatched,
        preferences = {...preferences};
 
   /// What `allPreferences` returns: the shows that carry their OWN choice.
@@ -71,8 +72,20 @@ class FakeLibraryRepository
   /// What `continueWatching` returns.
   List<ContinueWatching> continuing;
 
-  /// What `upNextBySeries` returns.
-  Map<int, Episode> upNext;
+  /// The furthest-watched position per series. When null it is DERIVED from
+  /// the episodes' watched flags; supply it to model a watch row whose file is
+  /// gone (the real repository reads watch_state, which outlives a file).
+  Map<int, int>? furthestWatchedOverride;
+
+  Map<int, int> _furthestWatchedAll() =>
+      furthestWatchedOverride ??
+      {
+        for (final MapEntry(key: id, value: eps) in episodes.entries)
+          id: ?furthestWatchedOf([
+            for (final e in eps)
+              (anchored: e.anchoredNumber, watched: e.watched),
+          ]),
+      };
 
   /// Every read the app made, by method name, in order.
   final List<String> calls = [];
@@ -117,7 +130,7 @@ class FakeLibraryRepository
       series: await allSeries(),
       episodesBySeries: await episodesBySeries(),
       continueWatching: await continueWatching(),
-      upNext: await upNextBySeries(),
+      furthestWatched: _furthestWatchedAll(),
       unmatchedCount: await unmatchedCount(),
       hidden: await allHiddenEpisodes(),
       folderCount: folders.length,
@@ -181,9 +194,9 @@ class FakeLibraryRepository
       const NoNextEpisode();
 
   @override
-  Future<Map<int, Episode>> upNextBySeries() async {
-    calls.add('upNextBySeries');
-    return upNext;
+  Future<int?> furthestWatched(int seriesId) async {
+    calls.add('furthestWatched');
+    return _furthestWatchedAll()[seriesId];
   }
 
   @override

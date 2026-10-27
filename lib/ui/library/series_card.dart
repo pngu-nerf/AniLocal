@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../../domain/airing.dart';
 import '../../domain/missing_episodes.dart';
-import '../../domain/models/episode.dart';
 import '../../domain/models/picture_mode.dart';
 import '../../domain/models/series.dart';
+import '../../domain/watch_order.dart';
 import '../library_services.dart';
 import '../routes.dart';
 import '../theme/xp_pressable.dart';
@@ -14,6 +14,7 @@ import '../theme/xp_tokens.dart';
 import '../theme/xp_widgets.dart';
 import '../widgets/airing_label.dart';
 import '../widgets/download_tally_label.dart';
+import '../widgets/episode_action_label.dart';
 import '../widgets/notices.dart';
 import '../widgets/show_cover.dart';
 
@@ -62,11 +63,11 @@ class SeriesCard extends StatefulWidget {
     required this.series,
     required this.services,
     required this.header,
-    required this.nextEpisode,
+    required this.action,
     required this.downloaded,
     this.airing,
     required this.unavailable,
-    required this.onPlay,
+    required this.onAction,
     required this.onReturn,
   });
 
@@ -76,9 +77,10 @@ class SeriesCard extends StatefulWidget {
   /// Header hooks forwarded to the show page so its header matches home.
   final HeaderHooks header;
 
-  /// The next episode to watch for this series, or null when the series isn't
-  /// started / has nothing next. Drives the "Next" button.
-  final Episode? nextEpisode;
+  /// The one action this show offers (Continue / Next / Fetch / Scan /
+  /// Fetching), decided by the library through `episodeActionFor`; null when
+  /// there is nothing to offer. Drives the strip on the poster's bottom edge.
+  final EpisodeAction? action;
 
   /// Downloaded-episode tally for the "⬇N of M +X" metadata line. Null while
   /// the async stats load (the line then shows just the show-type until it
@@ -93,7 +95,9 @@ class SeriesCard extends StatefulWidget {
   /// drive/NAS): dimmed + marked, and a tap shows a reconnect hint rather than
   /// opening it. Still listed in place (cached art/metadata shown).
   final bool unavailable;
-  final Future<void> Function(Episode, Series) onPlay;
+
+  /// Fired with the strip's action; the library dispatches on the verb.
+  final Future<void> Function(EpisodeAction, Series) onAction;
   final VoidCallback onReturn;
 
   @override
@@ -118,7 +122,7 @@ class _SeriesCardState extends State<SeriesCard> {
       services: widget.services,
       header: widget.header,
     );
-    widget.onReturn(); // continue-watching / up-next may have changed
+    widget.onReturn(); // continue-watching / the action may have changed
   }
 
   /// The metadata line: "ShowType · ⬇N of M +X". `maxLines: 1` + ellipsis
@@ -203,7 +207,7 @@ class _SeriesCardState extends State<SeriesCard> {
 
   /// The per-show three-dots menu: an Edit Picture submenu (three mutually
   /// exclusive cover states, current one checked; Blur/Reset disabled when the
-  /// show has no cached cover) + a Hide Next Episode toggle.
+  /// show has no cached cover) + a hide-the-action-strip toggle.
   Widget _showMenu(Series series) {
     final mode = series.pictureMode;
     final hasCover = ShowCover.hasCover(series.coverImageRef);
@@ -258,9 +262,10 @@ class _SeriesCardState extends State<SeriesCard> {
             size: 18,
           ),
           onPressed: () => _setNextHidden(!series.nextEpisodeHidden),
-          // Scoped in its label: this hides the CARD's button. The player's
-          // auto-play pre-roll is the Playback › auto-play setting.
-          child: const Text("Hide this card's Next button"),
+          // Scoped in its label: this hides the CARD's strip, whichever verb
+          // it carries. The player's auto-play pre-roll is the Playback ›
+          // auto-play setting.
+          child: const Text("Hide this card's action button"),
         ),
         MenuItemButton(
           leadingIcon: Icon(
@@ -282,14 +287,14 @@ class _SeriesCardState extends State<SeriesCard> {
   Widget build(BuildContext context) {
     final series = widget.series;
     final unavailable = widget.unavailable;
-    final next = widget.nextEpisode;
+    final action = widget.action;
     final title = series.displayTitle;
     final art = series.coverImageRef;
     // Inverted card: the poster is the FIXED element — a 2:3 box showing the
     // whole cover, uncropped and identical across every card — sitting in a
     // sunken bevel frame that pops out (raised) on hover (the tactile XP cue
     // that it's a button). Below it a fixed-height text band keeps card heights
-    // uniform regardless of title length. The "Next" affordance is a beveled
+    // uniform regardless of title length. The action affordance is a beveled
     // footer strip OVERLAID on the poster's bottom sliver, so its presence never
     // changes the card's height.
     return Opacity(
@@ -336,9 +341,9 @@ class _SeriesCardState extends State<SeriesCard> {
                               size: 32,
                             ),
                           ),
-                        // Per-show "Next episode" affordance — suppressed when
-                        // this show's hide-next-episode preference is on.
-                        if (next != null &&
+                        // The per-show action strip — suppressed when this
+                        // show's hide preference is on, whatever the verb.
+                        if (action != null &&
                             !unavailable &&
                             !series.nextEpisodeHidden)
                           Positioned(
@@ -351,12 +356,14 @@ class _SeriesCardState extends State<SeriesCard> {
                               _kNextStripMinHeight,
                               box.maxHeight * 0.1,
                             ),
-                            child: _NextStrip(
-                              number: next.number,
-                              onPlay: () async {
-                                await widget.onPlay(next, series);
-                                widget.onReturn();
-                              },
+                            child: ActionStrip(
+                              action: action,
+                              onTap: action.verb == ActionVerb.fetching
+                                  ? null
+                                  : () async {
+                                      await widget.onAction(action, series);
+                                      widget.onReturn();
+                                    },
                             ),
                           ),
                         // Per-show three-dots menu (Edit Picture / Hide Next
@@ -414,22 +421,27 @@ class _SeriesCardState extends State<SeriesCard> {
   }
 }
 
-/// The "Next: Ep N" affordance: a beveled footer strip seated on the bottom
-/// sliver of a card's poster. It reads as an integrated part of the card (a
-/// bottom "seat"), styled from the same tokens as [XpButton] — NOT a floating
-/// Material button. Its own tap plays the next episode; because it's a nested
-/// gesture target, the tap wins the gesture arena and does NOT bubble to the
-/// card's open-detail tap (the same control-vs-parent pattern the player uses).
-class _NextStrip extends StatelessWidget {
-  const _NextStrip({required this.number, required this.onPlay});
+/// The card's ONE action strip: a beveled footer seated on the bottom sliver
+/// of a card's poster. It reads as an integrated part of the card (a bottom
+/// "seat"), styled from the same tokens as [XpButton] — NOT a floating
+/// Material button. Because it's a nested gesture target, its tap wins the
+/// gesture arena and does NOT bubble to the card's open-detail tap (the same
+/// control-vs-parent pattern the player uses).
+///
+/// It takes DATA, not a child: a verb, a number, a callback. Whatever fills
+/// it conforms to the strip's rules by construction — one line, one tap, the
+/// same bevel — so a new verb cannot drift the card. A null [onTap] renders
+/// the strip inert (the "fetching" state).
+class ActionStrip extends StatelessWidget {
+  const ActionStrip({super.key, required this.action, required this.onTap});
 
-  final int number;
-  final Future<void> Function() onPlay;
+  final EpisodeAction action;
+  final Future<void> Function()? onTap;
 
   @override
   Widget build(BuildContext context) => XpPressable(
-    onTap: onPlay,
-    semanticsLabel: 'Play next: Episode $number',
+    onTap: onTap,
+    semanticsLabel: EpisodeActionLabel.semantics(action),
     builder: (context, s) => XpBevel(
       raised: !s.pressed,
       gradient: Xp.controlGradient(hover: s.hovered || s.focused),
@@ -438,11 +450,15 @@ class _NextStrip extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.play_arrow, size: 14, color: Xp.text),
+            Icon(
+              EpisodeActionLabel.icon(action.verb),
+              size: 14,
+              color: Xp.text,
+            ),
             const SizedBox(width: Xp.spaceXs),
             Flexible(
               child: Text(
-                'Next: Ep $number',
+                EpisodeActionLabel.short(action),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,

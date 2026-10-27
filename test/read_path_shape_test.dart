@@ -83,46 +83,56 @@ void main() {
   });
 
   group('a per-series read costs one series', () {
-    test('episodesFor / nextEpisode / seriesById do not scan file_cache and '
-        'issue the same statements at 10× the library', () async {
-      final small = await build(series: 20, files: 200);
-      addTearDown(small.db.close);
-      final large = await build(series: 200, files: 2000);
-      addTearDown(large.db.close);
+    test(
+      'episodesFor / nextEpisode / seriesById / furthestWatched do not scan '
+      'file_cache and issue the same statements at 10× the library',
+      () async {
+        final small = await build(series: 20, files: 200);
+        addTearDown(small.db.close);
+        final large = await build(series: 200, files: 2000);
+        addTearDown(large.db.close);
 
-      Future<(int, int, Map<String, int>)> cost(
-        ({DriftLibraryRepository repo, CountingInterceptor n, CacheDatabase db})
-        r,
-        Future<void> Function() read,
-      ) async {
-        r.n.reset();
-        await read();
-        return (r.n.selects, r.n.rowsRead, Map.of(r.n.byTable));
-      }
+        Future<(int, int, Map<String, int>)> cost(
+          ({
+            DriftLibraryRepository repo,
+            CountingInterceptor n,
+            CacheDatabase db,
+          })
+          r,
+          Future<void> Function() read,
+        ) async {
+          r.n.reset();
+          await read();
+          return (r.n.selects, r.n.rowsRead, Map.of(r.n.byTable));
+        }
 
-      for (final read in [
-        (DriftLibraryRepository repo) => repo.episodesFor(7),
-        (DriftLibraryRepository repo) async =>
-            repo.nextEpisode((await repo.episodesFor(7)).first),
-        (DriftLibraryRepository repo) => repo.seriesById(7),
-      ]) {
-        final (a, aRows, aTables) = await cost(small, () => read(small.repo));
-        final (b, bRows, bTables) = await cost(large, () => read(large.repo));
-        expect(b, a, reason: 'statements must not grow with the library');
-        expect(aTables, bTables);
-        // The number that tells one series from the whole library: a per-
-        // series load reads this series' 10 files and their side rows by
-        // index; a whole-library load would read 2,000 files here.
-        expect(
-          bRows,
-          aRows,
-          reason: 'rows read must not grow with the library',
-        );
-        expect(bRows, lessThan(200), reason: 'one show, not the library');
-      }
-      final eps = await large.repo.episodesFor(7);
-      expect(eps, hasLength(10));
-    });
+        for (final read in [
+          (DriftLibraryRepository repo) => repo.episodesFor(7),
+          (DriftLibraryRepository repo) async =>
+              repo.nextEpisode((await repo.episodesFor(7)).first),
+          (DriftLibraryRepository repo) => repo.seriesById(7),
+          // The show page's watch-state fact: one indexed select, never a
+          // library-wide load (the card gets the same fact from the snapshot).
+          (DriftLibraryRepository repo) => repo.furthestWatched(7),
+        ]) {
+          final (a, aRows, aTables) = await cost(small, () => read(small.repo));
+          final (b, bRows, bTables) = await cost(large, () => read(large.repo));
+          expect(b, a, reason: 'statements must not grow with the library');
+          expect(aTables, bTables);
+          // The number that tells one series from the whole library: a per-
+          // series load reads this series' 10 files and their side rows by
+          // index; a whole-library load would read 2,000 files here.
+          expect(
+            bRows,
+            aRows,
+            reason: 'rows read must not grow with the library',
+          );
+          expect(bRows, lessThan(200), reason: 'one show, not the library');
+        }
+        final eps = await large.repo.episodesFor(7);
+        expect(eps, hasLength(10));
+      },
+    );
 
     test('the whole per-series read is under a dozen statements', () async {
       final r = await build(series: 50, files: 500);

@@ -31,6 +31,7 @@ import 'theme/xp_tokens.dart';
 import 'theme/xp_widgets.dart';
 import 'widgets/airing_label.dart';
 import 'widgets/download_tally_label.dart';
+import 'widgets/episode_action_label.dart';
 import 'widgets/episode_tile.dart';
 import 'widgets/guarded.dart';
 import 'widgets/notices.dart';
@@ -104,7 +105,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   /// Which tab of the episode area is showing (false = Episodes, true = Hidden).
   bool _viewingHidden = false;
 
-  Episode? _next; // next episode to watch for this series
+  /// This show's one action (Continue / Next / …) from the shared rule.
+  EpisodeAction? _action;
 
   /// Bundles currently expanded inline into a per-episode hide checklist, keyed
   /// by the bundle's first episode number.
@@ -187,12 +189,15 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       // exist, only whether gaps are surfaced — so they wait together instead
       // of one after the other. `hiddenEpisodes` below is NOT parallelised with
       // them: it genuinely depends on `enabled`.
-      final (enabled, eps, series, airingEnabled) = await (
+      final (enabled, eps, series, airingEnabled, furthest) = await (
         _services.settings.loadMissingEnabled(),
         _services.repository.episodesFor(widget.series.seriesId),
         // LIVE: the show itself, not the push-time snapshot.
         _services.repository.seriesById(widget.series.seriesId),
         _services.settings.loadAiringEnabled(),
+        // From the watch rows, which outlive a deleted file — the card uses
+        // the same fact from the snapshot.
+        _services.watchOrder.furthestWatched(widget.series.seriesId),
       ).wait;
       // The feature never applies to a not-yet-identified placeholder (no
       // episode count, synthetic negative id) — treat it as nothing hidden.
@@ -221,9 +226,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         _bundleSelection.clear();
         _hiddenSelection = {};
         if (hidden.isEmpty) _viewingHidden = false;
-        // The ONE "what's next" rule, over the list already in hand — the
-        // same function the repository applies library-wide for the cards.
-        _next = nextToWatch(eps);
+        // The ONE action rule, over the list already in hand — the same
+        // function the library applies to every card from its snapshot.
+        _action = episodeActionFor(
+          series: series ?? widget.series,
+          furthestWatched: furthest,
+          present: eps,
+          hidden: hidden,
+        );
       });
     } catch (e, stack) {
       // Don't hang on the spinner — surface an error state with retry, and
@@ -271,7 +281,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
 
   /// Test hook for the derived value — see test/detail_first_load_test.dart.
   @visibleForTesting
-  Episode? get debugNextEpisode => _next;
+  EpisodeAction? get debugAction => _action;
 
   /// Update the live search query. Also drops transient selection/expansion
   /// state so a checked bundle/hidden selection can't outlive the filtered list
@@ -922,13 +932,20 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           ],
         ),
         const SizedBox(height: Xp.spaceL),
-        if (_next != null && ready)
+        if (_action case final action? when ready)
           Align(
             alignment: Alignment.centerLeft,
             child: XpButton(
-              icon: Icons.play_arrow,
-              label: 'Play next: ${_next!.displayTitle}',
-              onPressed: () => _play(_next!),
+              icon: EpisodeActionLabel.icon(action.verb),
+              label: EpisodeActionLabel.long(action),
+              // Continue and Next play the episode in hand; the other verbs
+              // arrive with the Fetch feature and show no button yet.
+              onPressed: switch (action.verb) {
+                ActionVerb.resume || ActionVerb.next
+                    when action.target != null =>
+                  () => _play(action.target!),
+                _ => null,
+              },
             ),
           ),
         const SizedBox(height: Xp.spaceM),

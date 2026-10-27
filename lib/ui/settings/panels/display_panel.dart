@@ -75,10 +75,10 @@ class DisplayPanel extends StatelessWidget {
         children: [
           SettingRow(
             label: 'Next episode',
-            subtitle: 'Play-next button on show cards and the show page.',
+            subtitle: 'The action button on show cards.',
             info:
-                'Shows the "Next: Ep N" button on show cards and on the show '
-                'page.\n\n'
+                'Shows the "Next: Ep N" / "Continue: Ep N" strip on show cards. '
+                'The show page keeps its own button.\n\n'
                 'This is a master switch. Changing it OVERWRITES each '
                 "show's own next-episode choice to match, and those individual "
                 'choices are not restored if you change it back — it asks '

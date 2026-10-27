@@ -20,6 +20,7 @@ import '../../domain/repositories/source_selection_repository.dart';
 import '../../domain/repositories/watch_order_repository.dart';
 import '../../domain/repositories/watch_state_repository.dart';
 import '../../domain/skip_corroboration.dart';
+import '../../domain/watch_order.dart';
 import '../folders/volume_resolver.dart';
 import '../scanner/title_matching.dart' show normalizeTitle;
 import 'cache_database.dart';
@@ -578,29 +579,22 @@ class DriftLibraryRepository
     ];
   }
 
-  Map<int, Episode> _upNextOf(_View v, Map<(int, int), _Logical> logical) {
-    // Furthest WATCHED anchored position per series the user has started.
-    final latestWatched = <int, int>{};
-    for (final w in v.watch) {
-      if (!w.watched) continue;
-      final cur = latestWatched[w.seriesId];
-      if (cur == null || w.episode > cur) latestWatched[w.seriesId] = w.episode;
+  /// The furthest WATCHED anchored position per started show, from the watch
+  /// rows [_loadAll] already holds — no extra statement. Watch rows outlive a
+  /// deleted file, which is why the card's action is built on this and not on
+  /// the files present (`episodeActionFor`, the ONE rule, in the domain).
+  Map<int, int> _furthestWatchedOf(Iterable<WatchStateRow> watch) {
+    final bySeries = <int, List<({int anchored, bool watched})>>{};
+    for (final w in watch) {
+      (bySeries[w.seriesId] ??= []).add((
+        anchored: w.episode,
+        watched: w.watched,
+      ));
     }
-    final result = <int, Episode>{};
-    latestWatched.forEach((seriesId, anchored) {
-      // Same resolver as nextEpisode — within-season next.
-      final next = _resolveNext(seriesId, anchored, logical);
-      if (next == null) return; // NoNextEpisode -> caught up, show nothing
-      final w = v.watchByKey[(next.seriesId, next.anchored)];
-      if (w?.watched ?? false) return; // already watched -> nothing "next"
-      result[seriesId] = _toEpisode(
-        next,
-        w,
-        v.skipsByKey[(next.seriesId, next.anchored)],
-        v.skipView,
-      );
-    });
-    return result;
+    return {
+      for (final MapEntry(key: seriesId, value: marks) in bySeries.entries)
+        seriesId: ?furthestWatchedOf(marks),
+    };
   }
 
   @override
@@ -618,7 +612,7 @@ class DriftLibraryRepository
       series: _seriesOf(v, effective),
       episodesBySeries: episodes,
       continueWatching: _continueWatchingOf(v, logical),
-      upNext: _upNextOf(v, logical),
+      furthestWatched: _furthestWatchedOf(v.watch),
       unmatchedCount: unmatched,
       hidden: v.hiddenBySeries,
       folderCount: v.folders.length,
@@ -863,8 +857,9 @@ class DriftLibraryRepository
   Future<void> unhideEpisodes(int seriesId, List<int> episodes) =>
       _db.unhideEpisodes(seriesId, episodes);
 
-  // --- Watch order ("Up Next"). The SINGLE source of "what's next" — every
-  //     caller (player auto-advance, library "Next: Ep N") routes through here.
+  // --- Watch order ("Up Next"). The SINGLE source of "what's next" for the
+  //     player's auto-advance; the cards and the show page derive their action
+  //     from `furthestWatched` through the one domain rule (`episodeActionFor`).
   //
   //     WITHIN-SEASON only today: the next anchored episode in the same series,
   //     else [NoNextEpisode]. That NoNextEpisode at a season boundary is the
@@ -895,9 +890,13 @@ class DriftLibraryRepository
   }
 
   @override
-  Future<Map<int, Episode>> upNextBySeries() async {
-    final v = await _loadAll();
-    return _upNextOf(v, _logicalEpisodes(v, _effectiveMatches(v)));
+  Future<int?> furthestWatched(int seriesId) async {
+    // ONE indexed select (the primary key leads with seriesId); the show page
+    // reads this beside its episode list instead of loading the library.
+    final rows = await _db.watchStateRowsForSeries(seriesId);
+    return furthestWatchedOf([
+      for (final w in rows) (anchored: w.episode, watched: w.watched),
+    ]);
   }
 
   /// The logical episode after (seriesId, anchored) WITHIN the same series, or
@@ -1004,7 +1003,7 @@ class DriftLibraryRepository
     // The LOCAL art path, so offline browse shows art (not the remote URL).
     coverImageRef: r.coverImagePath,
     // Per-show prefs surfaced onto the projection so every cover site + the
-    // card's Next button render consistently (the store stays the source).
+    // card's action strip render consistently (the store stays the source).
     pictureMode: prefs.pictureMode,
     nextEpisodeHidden: prefs.nextEpisodeHidden,
     airingStatus: AiringStatus.fromToken(r.airingStatus),

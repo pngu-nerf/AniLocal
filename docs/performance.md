@@ -24,7 +24,7 @@ progress callback, every return from the player and every settings close trigger
 | allSeries | 45 ms | 5 | file_cache×1, match_overrides×1, series_cache×1, show_preferences×1, series_external_ids×1 |
 | episodesBySeries (P=0) | 89 ms | 6 | file_cache×1, match_overrides×1, library_folders×1, source_overrides×1, watch_state×1, skip_source_answers×1 |
 | continueWatching | 59 ms | 9 | watch_state×1, file_cache×1, match_overrides×1, library_folders×1, source_overrides×1, series_cache×1, skip_source_answers×1, show_preferences×1, series_external_ids×1 |
-| upNextBySeries | 61 ms | 6 | file_cache×1, match_overrides×1, library_folders×1, source_overrides×1, watch_state×1, skip_source_answers×1 |
+| upNextBySeries (removed 2026-10-26; `furthestWatched` replaces it) | 61 ms | 6 | file_cache×1, match_overrides×1, library_folders×1, source_overrides×1, watch_state×1, skip_source_answers×1 |
 | unmatchedFiles | 22 ms | 3 | file_cache×1, match_overrides×1, library_folders×1 |
 | allHiddenEpisodes | 0 ms | 1 | hidden_episodes×1 |
 | episodesFor(one show) | 68 ms | 6 | file_cache×1, match_overrides×1, library_folders×1, source_overrides×1, watch_state×1, skip_source_answers×1 |
@@ -73,7 +73,7 @@ of once per batch. Schema v21 adds `watch_state(updated_at_ms)`.
 | **12-episode binge** (nextEpisode + episodesFor ×12) | **1,061 ms** | **23 ms** | 144 full-table loads → 264 indexed row-sets |
 | `unmatchedCount` | 22 ms (materialised rows) | 0 ms | 3 → 1 COUNT |
 | `seriesById` (one show) | — (did not exist) | 3 ms | 11 indexed |
-| `allSeries` / `continueWatching` / `upNextBySeries` alone | 45 / 59 / 61 ms | 62 / 66 / 65 ms | each now the full one-pass load — slightly dearer alone, and no longer what the screen calls |
+| `allSeries` / `continueWatching` / `upNextBySeries` (since removed) alone | 45 / 59 / 61 ms | 62 / 66 / 65 ms | each now the full one-pass load — slightly dearer alone, and no longer what the screen calls |
 
 Two honest notes:
 
@@ -82,7 +82,7 @@ Two honest notes:
   background isolate does not cover (it runs the SQL, not the row decoding). The
   next step, if the walkthrough shows the reload as a stutter on a real library,
   is to build the snapshot off the UI isolate. Left as measured, not assumed.
-- The single-purpose reads (`allSeries`, `continueWatching`, `upNextBySeries`)
+- The single-purpose reads (`allSeries`, `continueWatching`, the since-removed `upNextBySeries`)
   got slightly MORE expensive alone, because each is now the whole one-pass load.
   That is deliberate: the screen does not call them any more, and one
   implementation that cannot disagree with `snapshot()` beats five tuned ones.

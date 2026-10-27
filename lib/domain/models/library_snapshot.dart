@@ -7,20 +7,20 @@ import 'series.dart';
 /// Everything the library screen shows, read in ONE pass over the cache.
 ///
 /// The screen used to issue five independent reads per reload — the series
-/// list, every series' episodes, continue-watching, up-next and the unmatched
-/// count — and each of them loaded the same tables again: `file_cache` five
-/// times over for one repaint. A reload is what every scan progress callback,
-/// every return from the player and every settings close triggers, so this is
-/// the app's hottest read. One snapshot, one materialisation, and the five
-/// views are derived from it in memory — they also cannot disagree with each
-/// other, which five separate reads could (a card's "Next" against an episode
-/// list from a different moment).
+/// list, every series' episodes, continue-watching, the per-show next episode
+/// and the unmatched count — and each of them loaded the same tables again:
+/// `file_cache` five times over for one repaint. A reload is what every scan
+/// progress callback, every return from the player and every settings close
+/// triggers, so this is the app's hottest read. One snapshot, one
+/// materialisation, and the views are derived from it in memory — they also
+/// cannot disagree with each other, which separate reads could (a card's
+/// action against an episode list from a different moment).
 class LibrarySnapshot extends Equatable {
   const LibrarySnapshot({
     required this.series,
     required this.episodesBySeries,
     required this.continueWatching,
-    required this.upNext,
+    required this.furthestWatched,
     required this.unmatchedCount,
     required this.hidden,
     this.folderCount = 0,
@@ -30,7 +30,7 @@ class LibrarySnapshot extends Equatable {
     series: [],
     episodesBySeries: {},
     continueWatching: [],
-    upNext: {},
+    furthestWatched: {},
     unmatchedCount: 0,
     hidden: {},
   );
@@ -45,8 +45,10 @@ class LibrarySnapshot extends Equatable {
   /// In-progress episodes, most recent first.
   final List<ContinueWatching> continueWatching;
 
-  /// The next episode to watch per started series.
-  final Map<int, Episode> upNext;
+  /// The furthest WATCHED anchored position per started show, from the
+  /// watch-state rows — which outlive a deleted file. The card's action
+  /// (`episodeActionFor`) is derived from this plus [episodesBySeries].
+  final Map<int, int> furthestWatched;
 
   /// CONFIRMED-unmatched files (a source answered "no"); pending placeholders
   /// are not counted — they retry on the next scan.
@@ -64,7 +66,7 @@ class LibrarySnapshot extends Equatable {
     series,
     episodesBySeries,
     continueWatching,
-    upNext,
+    furthestWatched,
     unmatchedCount,
     hidden,
     folderCount,
