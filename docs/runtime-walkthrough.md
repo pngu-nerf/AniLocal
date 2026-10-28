@@ -439,8 +439,9 @@ in the environment — paths can be non-ASCII), writes an empty `.mkv` named
   scanning** → the strip says **Scan**, not Fetch. Press it → after the scan the
   episode is in the library and the strip is **Next: Ep N+1**.
 - **N5.** Same from the show page: the header button says **Fetch: Episode N+1**
-  and, while it runs, **Cancel** sits beside it. Cancel → the report says
-  "Cancelled". An ISOLATED missing episode's ghost tile has **Fetch this episode**
+  and, while it runs, **Cancel** sits beside it. Cancel → the button reads
+  **Cancelling…** and is spent, the header says "Cancelling Ep N…", and a
+  second or two later the report says "Cancelled". An ISOLATED missing episode's ghost tile has **Fetch this episode**
   in its ⋯ menu; two or more missing in a row are a bundle, and a bundle's tile
   offers no per-episode Fetch in slice 1 (Fetch all is slice 2), so a show that owns
   only episode 1 has no tile to fetch from — the header button is its Fetch.
@@ -452,7 +453,10 @@ in the environment — paths can be non-ASCII), writes an empty `.mkv` named
 - **N7.** Start a fetch, then press the header's **Scan** → "A fetch is running — the
   scan will start when it finishes." → when the fetch ends the scan runs by itself.
   During a fetch, Settings › Folders Remove and Maintenance's two Resets are
-  disabled with the fetch sentence.
+  disabled with the fetch sentence, and EVERY control on Settings › Scripts
+  is inert — Choose…, Review…, the destination, the folder list, both
+  switches, Test run — while its Running row offers the one live thing,
+  Cancel.
 - **N8.** Fullscreen player, then unplug the destination drive mid-fetch (or point
   the destination at a USB stick and pull it) → within the monitor's poll the fetch
   stops and "The destination is not connected" asks Stop / Retry — over the

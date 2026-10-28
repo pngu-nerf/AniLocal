@@ -107,6 +107,13 @@ void main() {
     final run = control.start(request(), seriesTitle: 'Show');
     await Future<void>.delayed(Duration.zero);
     control.cancel();
+    // The state says so at once, before the runner has finished stopping
+    // the script — the second or two the UI shows as "Cancelling".
+    expect(
+      (control.state.value as FetchRunning).cancelling,
+      isTrue,
+      reason: 'cancelling is visible the moment Cancel is pressed',
+    );
     final outcome = await run;
     expect(outcome.cancelled, isTrue);
     expect(control.state.value, const FetchIdle());

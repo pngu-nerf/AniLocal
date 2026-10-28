@@ -125,6 +125,16 @@ that answers nothing. `docs/runtime-walkthrough.md` is the human half.
   `tool/perf.sh`; `docs/runtime-walkthrough.md`.
 
 ### Changed
+- **Cancelling a fetch says so.** Pressing Cancel used to leave the button
+  live and the header saying "Fetching" for the second or two the runner
+  needs to see the script die, drain its output and list the destination.
+  Now the header, the card strip, the show page's button and the Scripts
+  tab's Running row all read "Cancelling…" at once, and the button is spent.
+- **Settings › Scripts is inert while a fetch runs.** Every control on the
+  tab — the script, its review, the destination, the folder list, the fence
+  and mute switches, Test run — is disabled with "Wait for the fetch to
+  finish". The running script was launched with those values; a change
+  mid-run would describe a run that never happened.
 - **Settings is seven tabs, each the answer to one question.** Folders (what
   you own), Sources (where show information and intro/outro timings come from
   — the two provider lists on one page), Playback (everything the player does

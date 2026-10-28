@@ -51,6 +51,32 @@ EpisodeAction? _act(
 );
 
 void main() {
+  group('cancelling', () {
+    test('a running fetch being cancelled says so on the action', () {
+      final at = DateTime(2026);
+      final running = _act(
+        [_ep(1, watched: true)],
+        furthest: 1,
+        state: FetchRunning(seriesId: 7, episode: 2, startedAt: at),
+      );
+      expect(running?.verb, ActionVerb.fetching);
+      expect(running?.cancelling, isFalse);
+      final stopping = _act(
+        [_ep(1, watched: true)],
+        furthest: 1,
+        state: FetchRunning(
+          seriesId: 7,
+          episode: 2,
+          startedAt: at,
+          cancelling: true,
+        ),
+      );
+      expect(stopping?.verb, ActionVerb.fetching);
+      expect(stopping?.cancelling, isTrue);
+      expect(stopping, isNot(equals(running)), reason: 'equality sees it');
+    });
+  });
+
   group('furthestWatchedOf', () {
     test('the max watched anchor, or null with nothing watched', () {
       expect(furthestWatchedOf(const []), isNull);

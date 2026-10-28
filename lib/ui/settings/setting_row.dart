@@ -141,7 +141,9 @@ class SettingSwitch extends StatelessWidget {
   });
 
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// Null renders the switch disabled.
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) => Switch(
@@ -170,33 +172,37 @@ class SettingRadio extends StatelessWidget {
 
   final String label;
   final bool selected;
-  final VoidCallback onSelected;
+
+  /// Null renders the option dimmed and inert (the same convention as
+  /// [SettingRow.onTap]).
+  final VoidCallback? onSelected;
 
   @override
-  Widget build(BuildContext context) => HoverTap(
-    onTap: onSelected,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            selected
-                ? Icons.radio_button_checked
-                : Icons.radio_button_unchecked,
-            size: 16,
-            color: selected ? Xp.accent : Xp.textFaint,
+  Widget build(BuildContext context) {
+    final onSelected = this.onSelected;
+    if (onSelected == null) return Opacity(opacity: 0.5, child: _body);
+    return HoverTap(onTap: onSelected, child: _body);
+  }
+
+  Widget get _body => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+          size: 16,
+          color: selected ? Xp.accent : Xp.textFaint,
+        ),
+        const SizedBox(width: 8),
+        Text(
+          label,
+          style: TextStyle(
+            color: selected ? Xp.text : Xp.textDim,
+            fontSize: Xp.fontSizeBody,
           ),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: TextStyle(
-              color: selected ? Xp.text : Xp.textDim,
-              fontSize: Xp.fontSizeBody,
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     ),
   );
 }

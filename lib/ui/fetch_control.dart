@@ -108,8 +108,17 @@ class FetchControl {
     }
   }
 
-  /// The Cancel button: TERM, then KILL after the runner's grace.
-  void cancel() => _cancellation?.cancel();
+  /// The Cancel button: TERM, then KILL after the runner's grace. The state
+  /// says "cancelling" at once — the runner still has to see the script die,
+  /// drain its output and list the destination, which can take a second or
+  /// two — so every surface can show it and the button cannot be pressed
+  /// twice.
+  void cancel() {
+    if (state.value case final FetchRunning s when !s.cancelling) {
+      state.value = s.copyWith(cancelling: true);
+    }
+    _cancellation?.cancel();
+  }
 
   /// The quit hook: stop the script now and return promptly.
   Future<void> terminate() async {

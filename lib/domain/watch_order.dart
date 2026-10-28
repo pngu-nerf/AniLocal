@@ -37,6 +37,7 @@ class EpisodeAction extends Equatable {
     required this.episode,
     this.target,
     this.progress,
+    this.cancelling = false,
   });
 
   final ActionVerb verb;
@@ -51,8 +52,12 @@ class EpisodeAction extends Equatable {
   /// 0–100 while [ActionVerb.fetching], when the script reported it.
   final int? progress;
 
+  /// While [ActionVerb.fetching]: Cancel was pressed and the script is being
+  /// stopped — the label says so and nothing is offered.
+  final bool cancelling;
+
   @override
-  List<Object?> get props => [verb, episode, target, progress];
+  List<Object?> get props => [verb, episode, target, progress, cancelling];
 }
 
 /// The furthest WATCHED anchored position among [marks], or null when nothing
@@ -156,11 +161,13 @@ EpisodeAction? episodeActionFor({
 
   if (fetchState case FetchRunning(
     :final progress,
+    :final cancelling,
   ) when fetchState.isFor(series.seriesId, n)) {
     return EpisodeAction(
       verb: ActionVerb.fetching,
       episode: n,
       progress: progress,
+      cancelling: cancelling,
     );
   }
   if (arrivedUnscanned.contains(n)) {

@@ -48,6 +48,11 @@ String fetchingTitle(FetchState state) {
   if (state is! FetchRunning) return 'Fetching…';
   final status = state.status;
   final progress = state.progress;
+  if (state.cancelling) {
+    return state.dryRun
+        ? 'Cancelling test run…'
+        : 'Cancelling Ep ${state.episode}…';
+  }
   final head = state.dryRun ? 'Test run' : 'Fetching Ep ${state.episode}';
   if (status != null) return '$head · $status';
   if (progress != null) return '$head · $progress%';

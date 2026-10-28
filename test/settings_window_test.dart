@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:anilocal/domain/fetch_script.dart';
 import 'package:anilocal/domain/models/cache_footprint.dart';
+import 'package:anilocal/domain/models/fence_rule.dart';
 import 'package:anilocal/domain/models/fetch_outcome.dart';
+import 'package:anilocal/domain/models/fetch_request.dart';
 import 'package:anilocal/domain/models/fetch_settings.dart';
 import 'package:anilocal/domain/models/identified_episode.dart';
 import 'package:anilocal/domain/models/refresh_summary.dart';
+import 'package:anilocal/domain/models/series.dart';
 import 'package:anilocal/domain/models/show_preferences.dart';
 import 'package:anilocal/domain/models/skip_mode.dart';
 import 'package:anilocal/domain/models/source_descriptor.dart';
+import 'package:anilocal/domain/models/titles.dart';
 import 'package:anilocal/domain/repositories/show_preferences_repository.dart';
 import 'package:anilocal/ui/fetch_control.dart';
 import 'package:anilocal/ui/settings/setting_row.dart';
@@ -747,6 +751,83 @@ void main() {
         settings.writes.where((w) => w.startsWith('fetchDestination')),
         isEmpty,
       );
+    });
+
+    testWidgets('every control on the tab is locked while a fetch runs, and '
+        'the Running row\'s Cancel is spent once pressed', (tester) async {
+      final r = runner()..gate = Completer<void>();
+      final control = FetchControl(runner: r, scanning: ValueNotifier(false));
+      await _openSettings(
+        tester,
+        settings: RecorderSettings(
+          fetch: FetchSettings(
+            scriptPath: script,
+            approvedHash: manifest.sha256,
+            destination: '/Volumes/Local/anime',
+            allowList: const [
+              FenceRule(path: '/Volumes/Local/anime', write: true),
+            ],
+          ),
+        ),
+        actions: withFetch(
+          r,
+          chooseScript: () async => script,
+          control: control,
+        ),
+      );
+      await _openCategory(tester, 'Scripts');
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<XpButton>(_buttonIn('Script').last).onPressed,
+        isNotNull,
+        reason: 'Choose… is live while nothing runs',
+      );
+
+      final run = control.start(
+        FetchRequest(
+          series: const Series(seriesId: 7, titles: Titles(romaji: 'Show')),
+          episode: 3,
+          destination: '/Volumes/Local/anime',
+          scriptPath: script,
+          scriptHome: '/tmp/scripts/x',
+        ),
+        seriesTitle: 'Show',
+      );
+      await tester.pump();
+      await tester.pump();
+      XpButton button(String row, {bool last = false}) => tester
+          .widget<XpButton>(last ? _buttonIn(row).last : _buttonIn(row).first);
+      expect(button('Script').onPressed, isNull, reason: 'Remove');
+      expect(button('Script', last: true).onPressed, isNull, reason: 'Choose…');
+      expect(button('Script', last: true).tooltip, kWaitForFetchTooltip);
+      expect(button('/Volumes/Local/anime').onPressed, isNull, reason: 'rule');
+      expect(
+        button('Another folder').onPressed,
+        isNull,
+        reason: 'Allow folder',
+      );
+      expect(button('Test run').onPressed, isNull);
+      for (final sw in tester.widgetList<SettingSwitch>(
+        find.byType(SettingSwitch),
+      )) {
+        expect(sw.onChanged, isNull, reason: 'fence and mute switches');
+      }
+      expect(find.text(kWaitForFetchTooltip), findsWidgets);
+
+      // The Running row: Cancel once, then it reads Cancelling and is spent.
+      await tester.ensureVisible(_buttonIn('Running').first);
+      expect(button('Running').onPressed, isNotNull);
+      await tester.tap(_buttonIn('Running').first);
+      await tester.pump();
+      // The fake finishes on cancel; the report lands and the tab unlocks.
+      await run;
+      await tester.pumpAndSettle();
+      expect(
+        button('Script', last: true).onPressed,
+        isNotNull,
+        reason: 'unlocked',
+      );
+      expect(find.textContaining('Cancelled.'), findsOneWidget);
     });
 
     testWidgets('Test run is refused while a scan runs', (tester) async {

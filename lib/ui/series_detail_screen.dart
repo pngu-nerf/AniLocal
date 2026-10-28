@@ -1008,12 +1008,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
                 },
               ),
               // A fetch for THIS show is running: the one place to stop it.
+              // Once pressed it is spent — the runner takes a moment to see
+              // the script die and list the destination.
               if (action.verb == ActionVerb.fetching) ...[
                 const SizedBox(width: Xp.spaceS),
                 XpButton(
                   icon: Icons.stop,
-                  label: 'Cancel',
-                  onPressed: _services.fetch.cancel,
+                  label: action.cancelling ? 'Cancelling…' : 'Cancel',
+                  onPressed: action.cancelling ? null : _services.fetch.cancel,
                 ),
               ],
             ],

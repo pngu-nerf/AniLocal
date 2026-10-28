@@ -29,6 +29,7 @@ class FetchRunning extends FetchState {
     this.progress,
     this.status,
     this.dryRun = false,
+    this.cancelling = false,
   });
 
   final int seriesId;
@@ -44,17 +45,25 @@ class FetchRunning extends FetchState {
   /// A Test run from Settings: the script was told not to fetch anything.
   final bool dryRun;
 
+  /// Cancel was pressed: the script has been told to stop and the runner is
+  /// waiting for it to die, draining its output and listing the destination
+  /// — up to a second or two, during which every surface says "Cancelling"
+  /// and the button that asked is spent.
+  final bool cancelling;
+
   bool isFor(int seriesId, int episode) =>
       this.seriesId == seriesId && this.episode == episode;
 
-  FetchRunning copyWith({int? progress, String? status}) => FetchRunning(
-    seriesId: seriesId,
-    episode: episode,
-    startedAt: startedAt,
-    progress: progress ?? this.progress,
-    status: status ?? this.status,
-    dryRun: dryRun,
-  );
+  FetchRunning copyWith({int? progress, String? status, bool? cancelling}) =>
+      FetchRunning(
+        seriesId: seriesId,
+        episode: episode,
+        startedAt: startedAt,
+        progress: progress ?? this.progress,
+        status: status ?? this.status,
+        dryRun: dryRun,
+        cancelling: cancelling ?? this.cancelling,
+      );
 
   @override
   List<Object?> get props => [
@@ -64,6 +73,7 @@ class FetchRunning extends FetchState {
     progress,
     status,
     dryRun,
+    cancelling,
   ];
 }
 

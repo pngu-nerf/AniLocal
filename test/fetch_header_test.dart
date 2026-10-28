@@ -114,5 +114,30 @@ void main() {
       ),
       'Test run…',
     );
+    expect(
+      fetchingTitle(
+        FetchRunning(
+          seriesId: 1,
+          episode: 4,
+          startedAt: at,
+          status: 'Copying',
+          cancelling: true,
+        ),
+      ),
+      'Cancelling Ep 4…',
+      reason: 'cancelling beats whatever the script last said',
+    );
+    expect(
+      fetchingTitle(
+        FetchRunning(
+          seriesId: 1,
+          episode: 1,
+          startedAt: at,
+          dryRun: true,
+          cancelling: true,
+        ),
+      ),
+      'Cancelling test run…',
+    );
   });
 }

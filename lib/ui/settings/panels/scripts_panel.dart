@@ -301,6 +301,12 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
           scanning: widget.actions.scanning.value,
           fetching: _fetch.fetching.value,
         );
+        // Every control on this tab is inert while a fetch runs: the script,
+        // destination and fence are what the RUNNING script was launched
+        // with, and a change mid-run would describe a run that never
+        // happened. (A scan locks only Test run — the rest is harmless then.)
+        final locked = _fetch.fetching.value;
+        final lockTip = locked ? kWaitForFetchTooltip : null;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -327,19 +333,22 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
                         XpButton(
                           dense: true,
                           icon: Icons.close,
-                          tooltip: 'Remove the script',
-                          onPressed: _busy ? null : _removeScript,
+                          tooltip: lockTip ?? 'Remove the script',
+                          onPressed: _busy || locked ? null : _removeScript,
                         ),
                       const SizedBox(width: 6),
                       XpButton(
                         dense: true,
                         label: 'Choose…',
-                        tooltip: control == null
-                            ? 'Not available in this build'
-                            : _fetch.chooseScript == null
-                            ? 'No file panel in this build'
-                            : null,
-                        onPressed: _busy || _fetch.chooseScript == null
+                        tooltip:
+                            lockTip ??
+                            (control == null
+                                ? 'Not available in this build'
+                                : _fetch.chooseScript == null
+                                ? 'No file panel in this build'
+                                : null),
+                        onPressed:
+                            _busy || locked || _fetch.chooseScript == null
                             ? null
                             : _choose,
                       ),
@@ -349,7 +358,7 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
                 SettingRow(
                   label: 'Status',
                   subtitle: _scriptStatus,
-                  control: _needsReview && control != null && !_busy
+                  control: _needsReview && control != null && !_busy && !locked
                       ? XpButton(
                           dense: true,
                           label: 'Review…',
@@ -365,6 +374,7 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
                 SettingRow(
                   label: 'Destination',
                   subtitle:
+                      lockTip ??
                       f.destination ??
                       'Choose the library folder fetched files land in.',
                   info:
@@ -385,7 +395,9 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
                     SettingRadio(
                       label: folder.path,
                       selected: folder.path == f.destination,
-                      onSelected: () => _setDestination(folder.path),
+                      onSelected: locked
+                          ? null
+                          : () => _setDestination(folder.path),
                     ),
               ],
             ),
@@ -402,15 +414,17 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
                         XpButton(
                           dense: true,
                           label: rule.write ? 'Read & write' : 'Read only',
-                          tooltip: 'Switch between read-only and read & write',
-                          onPressed: () => _toggleRule(rule),
+                          tooltip:
+                              lockTip ??
+                              'Switch between read-only and read & write',
+                          onPressed: locked ? null : () => _toggleRule(rule),
                         ),
                         const SizedBox(width: 6),
                         XpButton(
                           dense: true,
                           icon: Icons.close,
-                          tooltip: 'Remove this folder',
-                          onPressed: () => _removeRule(rule),
+                          tooltip: lockTip ?? 'Remove this folder',
+                          onPressed: locked ? null : () => _removeRule(rule),
                         ),
                       ],
                     ),
@@ -431,7 +445,8 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
                     dense: true,
                     icon: Icons.create_new_folder_outlined,
                     label: 'Allow folder…',
-                    onPressed: _fetch.chooseFolder == null
+                    tooltip: lockTip,
+                    onPressed: locked || _fetch.chooseFolder == null
                         ? null
                         : _allowFolder,
                   ),
@@ -453,7 +468,9 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
                   control: _fetch.fenceAvailable
                       ? SettingSwitch(
                           value: f.fenceEnabled,
-                          onChanged: widget.model.setFetchFenceEnabled,
+                          onChanged: locked
+                              ? null
+                              : widget.model.setFetchFenceEnabled,
                         )
                       : null,
                 ),
@@ -468,7 +485,9 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
                       'legitimately drops other files there.',
                   control: SettingSwitch(
                     value: f.muteNonVideo,
-                    onChanged: widget.model.setFetchMuteNonVideo,
+                    onChanged: locked
+                        ? null
+                        : widget.model.setFetchMuteNonVideo,
                   ),
                 ),
               ],
@@ -520,8 +539,8 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
           control: XpButton(
             dense: true,
             icon: Icons.stop,
-            label: 'Cancel',
-            onPressed: _control?.cancel,
+            label: state.cancelling ? 'Cancelling…' : 'Cancel',
+            onPressed: state.cancelling ? null : _control?.cancel,
           ),
         ),
       ];

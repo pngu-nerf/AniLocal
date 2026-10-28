@@ -15,6 +15,7 @@ abstract final class EpisodeActionLabel {
     ActionVerb.next => 'Next: Ep ${_number(a)}',
     ActionVerb.fetch => 'Fetch: Ep ${a.episode}',
     ActionVerb.scan => 'Scan',
+    ActionVerb.fetching when a.cancelling => 'Cancelling…',
     ActionVerb.fetching =>
       a.progress == null ? 'Fetching…' : 'Fetching… ${a.progress}%',
   };
@@ -25,6 +26,7 @@ abstract final class EpisodeActionLabel {
     ActionVerb.next => 'Play next: ${a.target?.displayTitle ?? _ep(a)}',
     ActionVerb.fetch => 'Fetch: ${_ep(a)}',
     ActionVerb.scan => 'Scan for the new files',
+    ActionVerb.fetching when a.cancelling => 'Cancelling ${_ep(a)}…',
     ActionVerb.fetching =>
       a.progress == null
           ? 'Fetching ${_ep(a)}…'
@@ -37,6 +39,7 @@ abstract final class EpisodeActionLabel {
     ActionVerb.next => 'Play next: ${_ep(a)}',
     ActionVerb.fetch => 'Fetch: ${_ep(a)}',
     ActionVerb.scan => 'Scan for the new files',
+    ActionVerb.fetching when a.cancelling => 'Cancelling ${_ep(a)}',
     ActionVerb.fetching => 'Fetching ${_ep(a)}',
   };
 
