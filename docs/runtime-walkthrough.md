@@ -413,9 +413,11 @@ aside first if you want it back).
 
 ## N. Fetching an episode (a script of your own)
 
-Needs a script. The one in `docs/fetch-script.md` copies from a NAS over SSH; for
-this walk a two-line script that writes an empty `.mkv` into `$ANILOCAL_DESTINATION`
-(read it from `$1`'s JSON) and prints `anilocal: status hello` is enough.
+Needs a script — a real executable, not the contract page. The one in
+`docs/fetch-script.md` copies from a NAS over SSH; for this walk a short shell script
+that reads `destination` and `showDirectory` from `$1`'s JSON (the destination is NOT
+in the environment — paths can be non-ASCII), writes an empty `.mkv` named
+`<title> - NN.mkv` there and prints `anilocal: status hello` is enough.
 
 - **N1.** Settings › **Scripts** › **Choose…** → pick the script → the approval
   dialog shows its text, "This script asks for:" and the warning; **Cancel** writes
@@ -428,15 +430,20 @@ this walk a two-line script that writes an empty `.mkv` into `$ANILOCAL_DESTINAT
 - **N3.** **Test run** → the Last run section shows the exit code, what arrived, the
   script's output under the "may include passwords" line. The header spun while it
   ran and said "Test run…".
-- **N4.** On the library, a show you have watched to episode N with N+1 missing →
-  the card's strip says **Fetch: Ep N+1**. Press it → the header says "Fetching Ep
+- **N4.** On the library, a show whose episode N is WATCHED (played past the
+  threshold, or marked watched from its tile's menu — the rule steps from the watch
+  rows, so a show with episode 1 present but never played offers nothing) and whose
+  N+1 is missing → the card's strip says **Fetch: Ep N+1**. Press it → the header says "Fetching Ep
   N+1 · hello", Scan is disabled with "Wait for the fetch to finish" → the report:
   the run line, the arrived file with Reveal and Delete, the output. **Close without
   scanning** → the strip says **Scan**, not Fetch. Press it → after the scan the
   episode is in the library and the strip is **Next: Ep N+1**.
-- **N5.** Same from the show page: the ghost tile's ⋯ menu has **Fetch this
-  episode**; the header button says **Fetch: Episode N+1** and, while it runs,
-  **Cancel** sits beside it. Cancel → the report says "Cancelled".
+- **N5.** Same from the show page: the header button says **Fetch: Episode N+1**
+  and, while it runs, **Cancel** sits beside it. Cancel → the report says
+  "Cancelled". An ISOLATED missing episode's ghost tile has **Fetch this episode**
+  in its ⋯ menu; two or more missing in a row are a bundle, and a bundle's tile
+  offers no per-episode Fetch in slice 1 (Fetch all is slice 2), so a show that owns
+  only episode 1 has no tile to fetch from — the header button is its Fetch.
 - **N6.** A script that writes `notes.txt` beside the video → the report opens with a
   red banner "1 file(s) arrived that are not video or subtitles" and the row says
   "not a video". Settings › Scripts › **Mute non-video warnings** → no banner, the
