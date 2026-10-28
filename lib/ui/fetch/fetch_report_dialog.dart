@@ -19,8 +19,12 @@ import '../widgets/xp_dialog.dart';
 /// destination (the app's own before/after listing, not the script's word),
 /// loudly flagged when it is not a video, with Reveal and Delete per file;
 /// files the script REWROTE listed but never deletable; the script's output
-/// with its warning. Two ways out: "Scan and close" (returns true) and
-/// "Close without scanning" (false).
+/// with its warning. The way out depends on what there is to scan: with
+/// nothing arrived (a cancel that got nowhere, a failed run) only "Close";
+/// with arrivals "Scan and close" (returns true) beside "Close without
+/// scanning" (false) — Scan lit only when the run completed, because a file
+/// a stopped script left behind may be truncated and a scan would file it as
+/// the episode on its name alone.
 ///
 /// Where a file was SORTED is unknown here — only a scan knows — so the
 /// report never claims a file is the episode that was asked for. That
@@ -109,6 +113,8 @@ class _FetchReportDialogState extends State<_FetchReportDialog> {
             for (final f in arrived)
               if (!f.isVideo) f,
           ];
+    final succeeded = report.runs.every((r) => r.outcome.succeeded);
+    final stopped = report.runs.any((r) => r.outcome.cancelled);
     return XpDialog(
       title: 'Fetch finished',
       maxWidth: 640,
@@ -165,6 +171,15 @@ class _FetchReportDialogState extends State<_FetchReportDialog> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (stopped)
+                  const Text(
+                    'The run was stopped before it finished — these files '
+                    'may be incomplete. Check or delete them before scanning.',
+                    style: TextStyle(
+                      color: Xp.error,
+                      fontSize: Xp.fontSizeCaption,
+                    ),
+                  ),
                 for (final f in arrived) _fileRow(f),
               ],
               if (report.modified.isNotEmpty) ...[
@@ -202,15 +217,18 @@ class _FetchReportDialogState extends State<_FetchReportDialog> {
       ),
       actions: [
         XpButton(
-          label: 'Close without scanning',
+          lit: arrived.isEmpty || !succeeded,
+          label: arrived.isEmpty ? 'Close' : 'Close without scanning',
           onPressed: () => Navigator.of(context).pop(false),
         ),
-        XpButton(
-          lit: true,
-          icon: Icons.sync,
-          label: 'Scan and close',
-          onPressed: () => Navigator.of(context).pop(true),
-        ),
+        // Only with something to scan; lit only when the run completed.
+        if (arrived.isNotEmpty)
+          XpButton(
+            lit: succeeded,
+            icon: Icons.sync,
+            label: 'Scan and close',
+            onPressed: () => Navigator.of(context).pop(true),
+          ),
       ],
     );
   }

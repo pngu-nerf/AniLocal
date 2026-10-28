@@ -114,6 +114,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   int? _furthest;
   bool _fetchReady = false;
 
+  /// The standing Fetch's target (`nextMissingEpisode`), or null.
+  int? _fetchCandidate;
+
   /// Bundles currently expanded inline into a per-episode hide checklist, keyed
   /// by the bundle's first episode number.
   final Set<int> _expandedBundles = {};
@@ -149,7 +152,32 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
 
   void _onFetchChanged() {
     if (!mounted) return;
-    setState(() => _action = _actionFor(_series ?? widget.series));
+    setState(() {
+      final s = _series ?? widget.series;
+      _action = _actionFor(s);
+      _fetchCandidate = _candidateFor(s);
+    });
+  }
+
+  int? _candidateFor(Series series) => nextMissingEpisode(
+    series: series,
+    furthestWatched: _furthest,
+    present: _episodes,
+    hidden: _hidden,
+    arrivedUnscanned:
+        _services.fetch.arrivedUnscanned.value[widget.series.seriesId] ??
+        const <int>{},
+  );
+
+  /// The standing Fetch, when the block in hand is not already a Fetch and
+  /// nothing is fetching (one script at a time; the ghost tiles do the
+  /// same). Absent, never disabled.
+  int? get _standingFetch {
+    final n = _fetchCandidate;
+    if (n == null || !_fetchReady || _services.fetching.value) return null;
+    final verb = _action?.verb;
+    if (verb == ActionVerb.fetch || verb == ActionVerb.fetching) return null;
+    return n;
   }
 
   EpisodeAction? _actionFor(Series series) => episodeActionFor(
@@ -278,6 +306,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
         // The ONE action rule, over the list already in hand — the same
         // function the library applies to every card from its snapshot.
         _action = _actionFor(series ?? widget.series);
+        _fetchCandidate = _candidateFor(series ?? widget.series);
       });
     } catch (e, stack) {
       // Don't hang on the spinner — surface an error state with retry, and
@@ -326,6 +355,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
   /// Test hook for the derived value — see test/detail_first_load_test.dart.
   @visibleForTesting
   EpisodeAction? get debugAction => _action;
+
+  /// Test hook: the standing Fetch's target as the page would show it.
+  @visibleForTesting
+  int? get debugStandingFetch => _standingFetch;
 
   /// Update the live search query. Also drops transient selection/expansion
   /// state so a checked bundle/hidden selection can't outlive the filtered list
@@ -992,30 +1025,46 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
           ],
         ),
         const SizedBox(height: Xp.spaceL),
-        if (_action case final action? when ready)
+        if (ready && (_action != null || _standingFetch != null))
           Row(
             children: [
-              XpButton(
-                icon: EpisodeActionLabel.icon(action.verb),
-                label: EpisodeActionLabel.long(action),
-                onPressed: switch (action.verb) {
-                  ActionVerb.resume || ActionVerb.next
-                      when action.target != null =>
-                    () => _play(action.target!),
-                  ActionVerb.fetch => () => unawaited(_fetch(action.episode)),
-                  ActionVerb.scan => () => unawaited(_scan()),
-                  _ => null,
-                },
-              ),
-              // A fetch for THIS show is running: the one place to stop it.
-              // Once pressed it is spent — the runner takes a moment to see
-              // the script die and list the destination.
-              if (action.verb == ActionVerb.fetching) ...[
-                const SizedBox(width: Xp.spaceS),
+              if (_action case final action?) ...[
                 XpButton(
-                  icon: Icons.stop,
-                  label: action.cancelling ? 'Cancelling…' : 'Cancel',
-                  onPressed: action.cancelling ? null : _services.fetch.cancel,
+                  icon: EpisodeActionLabel.icon(action.verb),
+                  label: EpisodeActionLabel.long(action),
+                  onPressed: switch (action.verb) {
+                    ActionVerb.resume || ActionVerb.next
+                        when action.target != null =>
+                      () => _play(action.target!),
+                    ActionVerb.fetch => () => unawaited(_fetch(action.episode)),
+                    ActionVerb.scan => () => unawaited(_scan()),
+                    _ => null,
+                  },
+                ),
+                // A fetch for THIS show is running: the one place to stop
+                // it. Once pressed it is spent — the runner takes a moment
+                // to see the script die and list the destination.
+                if (action.verb == ActionVerb.fetching) ...[
+                  const SizedBox(width: Xp.spaceS),
+                  XpButton(
+                    icon: Icons.stop,
+                    label: action.cancelling ? 'Cancelling…' : 'Cancel',
+                    onPressed: action.cancelling
+                        ? null
+                        : _services.fetch.cancel,
+                  ),
+                ],
+              ],
+              // The page is Fetch's permanent home: beside Continue/Next, or
+              // alone when there is no block, the next missing episode.
+              if (_standingFetch case final n?) ...[
+                if (_action != null) const SizedBox(width: Xp.spaceS),
+                XpButton(
+                  icon: EpisodeActionLabel.icon(ActionVerb.fetch),
+                  label: EpisodeActionLabel.long(
+                    EpisodeAction(verb: ActionVerb.fetch, episode: n),
+                  ),
+                  onPressed: () => unawaited(_fetch(n)),
                 ),
               ],
             ],

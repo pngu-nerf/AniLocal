@@ -441,7 +441,11 @@ in the environment — paths can be non-ASCII), writes an empty `.mkv` named
 - **N5.** Same from the show page: the header button says **Fetch: Episode N+1**
   and, while it runs, **Cancel** sits beside it. Cancel → the button reads
   **Cancelling…** and is spent, the header says "Cancelling Ep N…", and a
-  second or two later the report says "Cancelled". An ISOLATED missing episode's ghost tile has **Fetch this episode**
+  second or two later the report says "Cancelled" — with only **Close** when
+  nothing arrived; with a file, Scan is offered unlit and the file is flagged
+  as possibly incomplete. The page also carries a standing **Fetch: Episode
+  N** beside Continue/Next (alone when nothing is watched); a show whose block
+  is already Fetch shows it once. An ISOLATED missing episode's ghost tile has **Fetch this episode**
   in its ⋯ menu; two or more missing in a row are a bundle, and a bundle's tile
   offers no per-episode Fetch in slice 1 (Fetch all is slice 2), so a show that owns
   only episode 1 has no tile to fetch from — the header button is its Fetch.

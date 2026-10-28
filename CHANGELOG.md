@@ -125,6 +125,16 @@ that answers nothing. `docs/runtime-walkthrough.md` is the human half.
   `tool/perf.sh`; `docs/runtime-walkthrough.md`.
 
 ### Changed
+- **The show page always offers Fetch.** Beside Continue or Next, or alone
+  when the block is empty, a second button fetches the next missing episode
+  (the lowest one past the furthest watched; the first missing one when
+  nothing is watched). The card keeps its single block; the page is where
+  Fetch lives.
+- **The fetch report's way out depends on what arrived.** Nothing arrived —
+  a cancel that got nowhere, a failed run — offers only Close. With arrivals,
+  "Scan and close" is lit only when the run completed; after a cancel it is
+  offered unlit with the files flagged as possibly incomplete, since a
+  stopped copy can leave a truncated video that a scan would file by name.
 - **Cancelling a fetch says so.** Pressing Cancel used to leave the button
   live and the header saying "Fetching" for the second or two the runner
   needs to see the script die, drain its output and list the destination.

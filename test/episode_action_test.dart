@@ -51,6 +51,40 @@ EpisodeAction? _act(
 );
 
 void main() {
+  group('nextMissingEpisode (the show page\'s standing Fetch)', () {
+    int? next(
+      List<Episode> present, {
+      int? furthest,
+      Series? series,
+      Set<int> hidden = const {},
+      Set<int> arrived = const {},
+    }) => nextMissingEpisode(
+      series: series ?? _show(),
+      furthestWatched: furthest,
+      present: present,
+      hidden: hidden,
+      arrivedUnscanned: arrived,
+    );
+
+    test('nothing watched: the lowest missing episode', () {
+      expect(next([_ep(1), _ep(2)]), 3);
+      expect(next([_ep(2)]), 1, reason: 'a gap before the first owned one');
+    });
+    test('past the furthest watched, skipping hidden and arrived', () {
+      final eps = [_ep(1, watched: true), _ep(2, watched: true), _ep(4)];
+      expect(next(eps, furthest: 2), 3);
+      expect(next(eps, furthest: 2, hidden: {3}), 5);
+      expect(next(eps, furthest: 2, arrived: {3}), 5);
+    });
+    test('nothing missing, an unknown count past the highest owned, or a '
+        'placeholder show: nothing', () {
+      expect(next([for (var i = 1; i <= 12; i++) _ep(i)]), isNull);
+      expect(next([_ep(1), _ep(2)], series: _show(count: null)), isNull);
+      expect(next([_ep(1)], series: _show(pending: true)), isNull);
+      expect(next([_ep(1)], series: _show(id: -3)), isNull);
+    });
+  });
+
   group('cancelling', () {
     test('a running fetch being cancelled says so on the action', () {
       final at = DateTime(2026);

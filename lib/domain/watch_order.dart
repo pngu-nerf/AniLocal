@@ -73,6 +73,36 @@ int? furthestWatchedOf(Iterable<({int anchored, bool watched})> marks) {
   return furthest;
 }
 
+/// The show page's STANDING Fetch: the lowest missing episode past the
+/// furthest watched one (past nothing when nothing is watched), skipping
+/// positions whose files arrived unscanned. The card never shows this — its
+/// one block follows [episodeActionFor] — but the show page is Fetch's
+/// permanent home (decided 2026-10-28), so beside Continue/Next, or alone when
+/// the block is empty, the next missing episode is one press away there.
+/// Null when nothing is missing or the show is not a real, identified one.
+int? nextMissingEpisode({
+  required Series series,
+  required int? furthestWatched,
+  required List<Episode> present,
+  required Set<int> hidden,
+  Set<int> arrivedUnscanned = const {},
+}) {
+  if (series.pending || series.seriesId <= 0) return null;
+  final slots = computeEpisodeSlots(
+    present: present,
+    hidden: hidden,
+    episodeCount: series.episodeCount,
+    airedThrough: null,
+  );
+  final floor = furthestWatched ?? 0;
+  for (final s in slots) {
+    if (s.status != EpisodeStatus.missing) continue;
+    if (s.number <= floor || arrivedUnscanned.contains(s.number)) continue;
+    return s.number;
+  }
+  return null;
+}
+
 /// THE rule for a show's action button, in one place, so the card and the
 /// show page can never disagree about what is next.
 ///

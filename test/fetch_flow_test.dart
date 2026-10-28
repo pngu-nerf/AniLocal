@@ -15,7 +15,10 @@ import 'package:anilocal/ui/fetch/fetch_report_dialog.dart';
 import 'package:anilocal/ui/library/series_card.dart';
 import 'package:anilocal/ui/library_screen.dart';
 import 'package:anilocal/ui/library_services.dart';
+import 'package:anilocal/ui/routes.dart';
+import 'package:anilocal/ui/series_detail_screen.dart';
 import 'package:anilocal/ui/theme/xp_theme.dart';
+import 'package:anilocal/ui/theme/xp_widgets.dart';
 import 'package:anilocal/ui/widgets/fetch_output_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,11 +65,15 @@ List<Episode> _owned() => [
 ];
 
 class _Rig {
-  _Rig({String approvedHash = _hash, bool ready = true}) {
+  _Rig({
+    String approvedHash = _hash,
+    bool ready = true,
+    List<Episode>? episodes,
+  }) {
     repo = FakeLibraryRepository(
       series: const [_show],
       folders: ['/lib'],
-      episodes: {7: _owned()},
+      episodes: {7: episodes ?? _owned()},
     );
     runner = FakeFetchRunner(manifests: {_script: _manifest});
     settings = RecorderSettings(
@@ -230,6 +237,85 @@ void main() {
       expect(find.byType(ActionStrip), findsOneWidget);
     });
 
+    XpButton buttonOf(WidgetTester tester, String label) =>
+        tester.widget<XpButton>(
+          find.ancestor(
+            of: findXpLabel(label),
+            matching: find.byType(XpButton),
+          ),
+        );
+
+    testWidgets('a cancelled run that left nothing offers only Close, and the '
+        'card still offers Fetch', (tester) async {
+      final rig = _Rig()
+        ..runner.outcome = FetchOutcome(
+          startedAt: DateTime(2026),
+          duration: const Duration(seconds: 2),
+          exitCode: -15,
+          cancelled: true,
+        );
+      await _pump(tester, rig);
+      await tester.tap(_strip('Fetch: Ep 3'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancelled after 2s.'), findsOneWidget);
+      expect(findXpLabel('Scan and close'), findsNothing);
+      expect(findXpLabel('Close without scanning'), findsNothing);
+      expect(buttonOf(tester, 'Close').lit, isTrue);
+      await tester.tap(findXpLabel('Close'));
+      await tester.pumpAndSettle();
+      expect(rig.scans, 0);
+      expect(_strip('Fetch: Ep 3'), findsOneWidget, reason: 'nothing arrived');
+    });
+
+    testWidgets('a failed run that left nothing offers only Close', (
+      tester,
+    ) async {
+      final rig = _Rig()
+        ..runner.outcome = FetchOutcome(
+          startedAt: DateTime(2026),
+          duration: const Duration(seconds: 1),
+          exitCode: 1,
+          stderrTail: const ['no such host'],
+        );
+      await _pump(tester, rig);
+      await tester.tap(_strip('Fetch: Ep 3'));
+      await tester.pumpAndSettle();
+      expect(find.text('Exit 1 after 1s.'), findsOneWidget);
+      expect(findXpLabel('Scan and close'), findsNothing);
+      expect(findXpLabel('Close'), findsOneWidget);
+    });
+
+    testWidgets('a cancelled run that left a file: Scan offered but unlit, '
+        'Close lit, the file flagged as possibly incomplete', (tester) async {
+      final rig = _Rig()
+        ..runner.outcome = FetchOutcome(
+          startedAt: DateTime(2026),
+          duration: const Duration(seconds: 9),
+          exitCode: -15,
+          cancelled: true,
+          arrived: const [
+            ArrivedFile(
+              path: '/lib/Dragon Ball/DB - 03.mkv',
+              size: 300,
+              isVideo: true,
+            ),
+          ],
+        );
+      await _pump(tester, rig);
+      await tester.tap(_strip('Fetch: Ep 3'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('may be incomplete'), findsOneWidget);
+      expect(buttonOf(tester, 'Scan and close').lit, isFalse);
+      expect(buttonOf(tester, 'Close without scanning').lit, isTrue);
+      await tester.tap(findXpLabel('Close without scanning'));
+      await tester.pumpAndSettle();
+      expect(
+        _strip('Scan'),
+        findsOneWidget,
+        reason: 'the arrival is remembered',
+      );
+    });
+
     testWidgets('muted: no loud flag for a non-video arrival', (tester) async {
       final rig = _Rig()
         ..runner.outcome = FetchOutcome(
@@ -304,6 +390,73 @@ void main() {
       rig.runner.gate!.complete();
       await tester.pumpAndSettle();
       expect(rig.scans, 1, reason: 'the queued scan ran when the fetch ended');
+    });
+  });
+
+  group('the show page', () {
+    Episode ep(
+      int n, {
+      bool watched = false,
+      Duration resume = Duration.zero,
+    }) => Episode(
+      number: n,
+      fileRef: '/lib/Dragon Ball/DB - 0$n.mkv',
+      seriesId: 7,
+      anchoredNumber: n,
+      watched: watched,
+      resumePosition: resume,
+    );
+
+    Future<int?> pumpPage(WidgetTester tester, _Rig rig) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        ShellHarness().app(
+          home: SeriesDetailScreen(
+            series: _show,
+            services: rig.services,
+            header: HeaderHooks(onScan: () async {}, onUnmatched: () {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final state = tester.state(find.byType(SeriesDetailScreen)) as dynamic;
+      // ignore: avoid_dynamic_calls
+      return state.debugStandingFetch as int?;
+    }
+
+    testWidgets('nothing watched: the standing Fetch alone, for the first '
+        'missing episode', (tester) async {
+      final rig = _Rig(episodes: [ep(1), ep(2)]);
+      expect(await pumpPage(tester, rig), 3);
+      expect(findXpLabel('Fetch: Episode 3'), findsOneWidget);
+      expect(findXpLabel('Play next: Episode 1'), findsNothing);
+    });
+
+    testWidgets('beside Continue; never twice beside a Fetch block', (
+      tester,
+    ) async {
+      final rig = _Rig(
+        episodes: [
+          ep(1, watched: true),
+          ep(2, resume: const Duration(minutes: 5)),
+        ],
+      );
+      expect(await pumpPage(tester, rig), 3);
+      expect(findXpLabel('Continue: Episode 2'), findsOneWidget);
+      expect(findXpLabel('Fetch: Episode 3'), findsOneWidget);
+
+      final fetchBlock = _Rig(); // 1–2 watched: the block itself is Fetch 3
+      expect(await pumpPage(tester, fetchBlock), isNull);
+      expect(findXpLabel('Fetch: Episode 3'), findsOneWidget);
+    });
+
+    testWidgets('no script set up: no standing Fetch', (tester) async {
+      final rig = _Rig(ready: false, episodes: [ep(1), ep(2)]);
+      expect(await pumpPage(tester, rig), isNull);
+      expect(findXpLabel('Fetch: Episode 3'), findsNothing);
     });
   });
 
