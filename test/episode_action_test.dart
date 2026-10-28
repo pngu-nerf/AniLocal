@@ -20,6 +20,7 @@ Episode _ep(
   int n, {
   bool watched = false,
   Duration resume = Duration.zero,
+  Duration duration = Duration.zero,
   int? display,
 }) => Episode(
   number: display ?? n,
@@ -28,6 +29,7 @@ Episode _ep(
   anchoredNumber: n,
   watched: watched,
   resumePosition: resume,
+  duration: duration,
 );
 
 EpisodeAction? _act(
@@ -91,6 +93,22 @@ void main() {
         expect(a?.episode, 4);
       },
     );
+
+    test('a resume point at the credits is not Continue', () {
+      const d = Duration(minutes: 24);
+      final atCredits = d - const Duration(milliseconds: 33);
+      // Nothing watched; episode 1 played out but left unwatched (a hand-set
+      // "unwatched" used to hold the auto mark off): no action — not Continue
+      // into the last second.
+      expect(_act([_ep(1, resume: atCredits, duration: d)]), isNull);
+      // Furthest watched 1; episode 2 left at the credits: Next, not Continue.
+      final a = _act([
+        _ep(1, watched: true),
+        _ep(2, resume: atCredits, duration: d),
+      ], furthest: 1);
+      expect(a?.verb, ActionVerb.next);
+      expect(a?.episode, 2);
+    });
 
     test('nothing watched but a part-watched episode -> Continue it', () {
       // Today's rule said "nothing watched = no next"; a viewer mid-way

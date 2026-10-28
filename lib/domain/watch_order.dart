@@ -5,6 +5,7 @@ import 'models/episode.dart';
 import 'models/episode_slot.dart';
 import 'models/fetch_state.dart';
 import 'models/series.dart';
+import 'watch_progress.dart';
 
 /// What the ONE per-show action button offers.
 enum ActionVerb {
@@ -78,7 +79,8 @@ int? furthestWatchedOf(Iterable<({int anchored, bool watched})> marks) {
 ///  1. Candidate `n` = furthest watched + 1. With nothing watched yet, a
 ///     part-watched episode (lowest anchored) is the candidate — a viewer
 ///     mid-way through episode 1 is not "unstarted".
-///  2. `n` present → [ActionVerb.resume] if it has a resume position, else
+///  2. `n` present → [ActionVerb.resume] if it has a resume point
+///     (`hasResumePoint`: not zero, not at the credits), else
 ///     [ActionVerb.next]. Hidden is NOT consulted for a present episode (you
 ///     cannot hide an episode you have; a file that later appears for a hidden
 ///     position still plays as next).
@@ -106,7 +108,9 @@ EpisodeAction? episodeActionFor({
   if (furthestWatched == null) {
     Episode? inProgress;
     for (final e in present) {
-      if (e.watched || e.resumePosition <= Duration.zero) continue;
+      if (e.watched || !hasResumePoint(e.resumePosition, e.duration)) {
+        continue;
+      }
       if (inProgress == null || e.anchoredNumber < inProgress.anchoredNumber) {
         inProgress = e;
       }
@@ -125,7 +129,7 @@ EpisodeAction? episodeActionFor({
   if (here != null) {
     if (here.watched) return null; // cannot happen: n is past the furthest
     return EpisodeAction(
-      verb: here.resumePosition > Duration.zero
+      verb: hasResumePoint(here.resumePosition, here.duration)
           ? ActionVerb.resume
           : ActionVerb.next,
       episode: n,

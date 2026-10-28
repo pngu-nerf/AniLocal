@@ -8,6 +8,7 @@ import '../diagnostics/app_log.dart';
 import '../domain/models/episode.dart';
 import '../domain/models/next_result.dart';
 import '../domain/repositories/watch_order_repository.dart';
+import '../domain/watch_progress.dart';
 import 'player_configuration.dart';
 
 /// Thin wrapper around media_kit's [Player] + [VideoController] (libmpv).
@@ -117,11 +118,16 @@ class PlaybackController {
 
   /// Where playback should START for [e]: a WATCHED/complete episode always
   /// plays fresh from the BEGINNING (its saved resume position is ignored — not
-  /// cleared — so a re-watch never drops the viewer near the end); an unwatched
-  /// episode resumes where it left off. The single source of this rule so every
-  /// open path (initial, list-swap, auto-advance) behaves identically.
+  /// cleared — so a re-watch never drops the viewer near the end); so does an
+  /// unwatched one whose position sits at the credits (`hasResumePoint` — an
+  /// episode marked unwatched by hand after being played out would otherwise
+  /// open into its last second and complete at once); any other unwatched
+  /// episode resumes where it left off. The single source of this rule so
+  /// every open path (initial, list-swap, auto-advance) behaves identically.
   static Duration resumeStartFor(Episode e) =>
-      e.watched ? Duration.zero : e.resumePosition;
+      !e.watched && hasResumePoint(e.resumePosition, e.duration)
+      ? e.resumePosition
+      : Duration.zero;
 
   Stream<Duration> get positionStream => player.stream.position;
   Stream<Duration> get durationStream => player.stream.duration;

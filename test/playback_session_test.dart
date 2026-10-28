@@ -43,14 +43,12 @@ class _Settings extends FakeSettings {
 }
 
 class _WatchState implements WatchStateRepository {
-  bool applies = true;
   final marked = <Episode>[];
   final saved = <({Episode episode, Duration position})>[];
 
   @override
-  Future<bool> setWatched(Episode episode, {required bool watched}) async {
+  Future<void> setWatched(Episode episode, {required bool watched}) async {
     marked.add(episode);
-    return applies;
   }
 
   @override
@@ -889,39 +887,6 @@ void main() {
         expect(rig.player.seeks, hasLength(1));
       });
     });
-
-    test(
-      'a manual "unwatched" that refuses the auto mark keeps progress saving',
-      () {
-        fakeAsync((async) {
-          final rig = _Rig(episodes: [_episode(1)]);
-          rig.watchState.applies =
-              false; // the repository says: manual override held
-          rig.session.start();
-          async.flushMicrotasks();
-          rig.player.emitDuration(_s(minutes: 24));
-          rig.player.emitPlaying(true);
-          rig.player.emitPosition(_s(minutes: 24) - _s(seconds: 91));
-          rig.player.emitPosition(_s(minutes: 24) - _s(seconds: 89));
-          async.flushMicrotasks();
-          expect(rig.watchState.marked, hasLength(1));
-
-          rig.watchState.saved.clear();
-          rig.player.emitPosition(_s(minutes: 24) - _s(seconds: 60));
-          async.elapse(_s(seconds: 1));
-          expect(
-            rig.watchState.saved.map((e) => e.position),
-            [_s(minutes: 24) - _s(seconds: 60)],
-            reason: 'resume keeps moving instead of freezing at the threshold',
-          );
-          expect(
-            rig.watchState.marked,
-            hasLength(1),
-            reason: 'one attempt only',
-          );
-        });
-      },
-    );
 
     test('an applied watched mark ends progress saves for the episode', () {
       fakeAsync((async) {

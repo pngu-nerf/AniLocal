@@ -21,6 +21,7 @@ import '../../domain/repositories/watch_order_repository.dart';
 import '../../domain/repositories/watch_state_repository.dart';
 import '../../domain/skip_corroboration.dart';
 import '../../domain/watch_order.dart';
+import '../../domain/watch_progress.dart';
 import '../folders/volume_resolver.dart';
 import '../scanner/title_matching.dart' show normalizeTitle;
 import 'cache_database.dart';
@@ -557,7 +558,12 @@ class DriftLibraryRepository
     // here from the rows already loaded.
     final inProgress = [
       for (final w in v.watch)
-        if (w.resumePositionMs > 0 && !w.watched) w,
+        if (!w.watched &&
+            hasResumePoint(
+              Duration(milliseconds: w.resumePositionMs),
+              Duration(milliseconds: w.durationMs),
+            ))
+          w,
     ]..sort((a, b) => b.updatedAtMs.compareTo(a.updatedAtMs));
     return [
       for (final w in inProgress)
@@ -740,19 +746,20 @@ class DriftLibraryRepository
   }
 
   @override
-  Future<bool> setWatched(Episode episode, {required bool watched}) async {
-    // The AUTO / threshold path. A MANUAL override wins: the statement's WHERE
-    // leaves a row the user set by hand untouched (the sticky watched-override
-    // is sacred user data), and the row count says so to the caller. Marking
-    // watched clears resume so it leaves "Continue watching".
-    final changed = await _db.setWatchedAutoRow(
+  Future<void> setWatched(Episode episode, {required bool watched}) async {
+    // The PLAYBACK path. Marking watched applies even to a row the user set
+    // UNWATCHED by hand — having now watched the episode is the stronger
+    // statement — and dissolves the pin, so nothing lingers to fight the
+    // next mark; it clears resume so the episode leaves "Continue watching".
+    // An automatic UNWATCHED still yields to a hand-set row (the SQL's WHERE;
+    // no caller sends one today).
+    await _db.setWatchedAutoRow(
       seriesId: await _writeSeriesId(episode),
       episode: episode.anchoredNumber,
       watched: watched,
       durationMs: episode.duration.inMilliseconds,
       updatedAtMs: DateTime.now().millisecondsSinceEpoch,
     );
-    return changed > 0;
   }
 
   @override

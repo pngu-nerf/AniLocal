@@ -168,8 +168,7 @@ class FakeLibraryRepository
   }) async {}
 
   @override
-  Future<bool> setWatched(Episode episode, {required bool watched}) async =>
-      true;
+  Future<void> setWatched(Episode episode, {required bool watched}) async {}
 
   @override
   Future<void> setWatchedManual(Episode e, {required bool watched}) async {}

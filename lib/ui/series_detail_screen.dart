@@ -15,6 +15,7 @@ import '../domain/models/episode_source.dart';
 import '../domain/models/series.dart';
 import '../domain/paths.dart' show basenameOf;
 import '../domain/watch_order.dart';
+import '../domain/watch_progress.dart';
 import 'access_recovery.dart' show kFilesAndFoldersPath;
 import 'fetch/fetch_flow.dart';
 import 'fix_match_flow.dart';
@@ -554,7 +555,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     final subtitle = [
       basenameOf(e.fileRef),
       if (multi) '${e.sources.length} sources · playing ${e.fileRef}',
-      if (!e.watched && e.resumePosition > Duration.zero)
+      if (!e.watched && hasResumePoint(e.resumePosition, e.duration))
         '▸ resume ${formatDuration(e.resumePosition)}',
     ].join('\n');
 

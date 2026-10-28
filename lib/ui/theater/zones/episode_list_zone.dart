@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../domain/models/episode.dart';
+import '../../../domain/watch_progress.dart';
 import '../../theme/xp_tokens.dart';
 import '../../widgets/episode_tile.dart';
 import '../theater_widgets.dart';
@@ -115,7 +116,8 @@ class _EpisodeListZoneState extends State<EpisodeListZone> {
                     itemBuilder: (context, i) {
                       final e = widget.episodes![i];
                       final resuming =
-                          !e.watched && e.resumePosition > Duration.zero;
+                          !e.watched &&
+                          hasResumePoint(e.resumePosition, e.duration);
                       final progress = e.duration > Duration.zero
                           ? e.resumePosition.inMilliseconds /
                                 e.duration.inMilliseconds

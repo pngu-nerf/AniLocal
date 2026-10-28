@@ -12,17 +12,18 @@ abstract interface class WatchStateRepository {
     required Duration duration,
   });
 
-  /// AUTO (threshold-derived) watched mark. Marking watched clears the resume
-  /// position (a finished episode leaves "Continue watching"). RESPECTS a manual
-  /// override: if the episode was set by [setWatchedManual], this is a no-op —
-  /// the manual value wins over the threshold. Returns whether the mark was
-  /// APPLIED (false when a manual override held), so the player knows whether
-  /// to keep saving progress for the episode.
-  Future<bool> setWatched(Episode episode, {required bool watched});
+  /// The PLAYBACK watched mark (the threshold crossed, or the episode ended).
+  /// Marking watched clears the resume position (a finished episode leaves
+  /// "Continue watching") and APPLIES even to an episode the user marked
+  /// unwatched by hand — watching it through is the stronger statement, and
+  /// the hand-set pin dissolves. An automatic UNWATCHED yields to a hand-set
+  /// row (no caller sends one today).
+  Future<void> setWatched(Episode episode, {required bool watched});
 
-  /// MANUAL, sticky watched-override (the per-episode toggle). Wins over the
-  /// auto/threshold path and survives re-entry AND metadata refresh/rescan.
-  /// Does NOT change the saved resume position (progress is untouched).
+  /// MANUAL watched-override (the per-episode toggle). Beats the threshold's
+  /// GUESS and survives metadata refresh/rescan; it does not beat the viewer
+  /// actually watching the episode (see [setWatched]). Does NOT change the
+  /// saved resume position (progress is untouched).
   Future<void> setWatchedManual(Episode episode, {required bool watched});
 
   /// Dismiss [episode] from "Continue watching" — removes its in-progress

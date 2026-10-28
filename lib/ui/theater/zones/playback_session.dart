@@ -637,27 +637,24 @@ class PlaybackSession {
     }
   }
 
-  /// One attempt per episode. The write is the AUTO path, which yields to a
-  /// manual "mark unwatched": when it reports that it did not apply, progress
-  /// keeps saving — before this, the local latch set regardless and a
-  /// re-watch of a manually-unwatched episode froze its resume point at the
-  /// threshold for the rest of the episode.
+  /// One attempt per episode. The write applies even to an episode marked
+  /// unwatched by hand (watching it through is the stronger statement; the
+  /// pin dissolves). Progress saving stops once the mark is in flight; a
+  /// FAILED write re-enables it, so a write error cannot freeze the resume
+  /// point at the threshold for the rest of the episode.
   void _markWatched() {
     _markAttempted = true;
     _markedWatched = true; // optimistic: no progress write while in flight
     final target = _shown;
     final gen = _generation;
     unawaited(
-      watchState
-          .setWatched(target, watched: true)
-          .then((applied) {
-            if (gen != _generation) return;
-            if (!applied) _markedWatched = false;
-          })
-          .catchError((Object e, StackTrace s) {
-            AppLog.warn('Playback: watched mark failed', error: e, stack: s);
-            if (gen == _generation) _markedWatched = false;
-          }),
+      watchState.setWatched(target, watched: true).catchError((
+        Object e,
+        StackTrace s,
+      ) {
+        AppLog.warn('Playback: watched mark failed', error: e, stack: s);
+        if (gen == _generation) _markedWatched = false;
+      }),
     );
   }
 

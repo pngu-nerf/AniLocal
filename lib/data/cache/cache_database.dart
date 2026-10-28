@@ -862,11 +862,12 @@ class CacheDatabase extends _$CacheDatabase {
     [seriesId, episode, resumePositionMs, durationMs, updatedAtMs],
   );
 
-  /// The AUTO/threshold watched write: a no-op on a row the user set by hand
-  /// (the WHERE), marking watched clears resume so the episode leaves
-  /// "Continue watching", and an existing duration is kept.
-  /// Returns the rows written: 1 when the mark applied, 0 when a manual
-  /// override held the row.
+  /// The PLAYBACK watched write. Marking WATCHED always applies: it clears
+  /// resume so the episode leaves "Continue watching" and resets
+  /// `watched_manual` — a hand-set "unwatched" is a verdict on the threshold's
+  /// guess, not on the viewer then watching the whole episode, so the pin is
+  /// spent. Marking UNWATCHED still yields to a hand-set row (the WHERE). An
+  /// existing duration is kept. Returns the rows written.
   Future<int> setWatchedAutoRow({
     required int seriesId,
     required int episode,
@@ -879,10 +880,12 @@ class CacheDatabase extends _$CacheDatabase {
     'VALUES (?, ?, 0, ?, ?, 0, ?) '
     'ON CONFLICT(series_id, episode) DO UPDATE SET '
     'watched = excluded.watched, '
+    'watched_manual = CASE WHEN excluded.watched THEN 0 '
+    'ELSE watch_state.watched_manual END, '
     'resume_position_ms = CASE WHEN excluded.watched THEN 0 '
     'ELSE watch_state.resume_position_ms END, '
     'updated_at_ms = excluded.updated_at_ms '
-    'WHERE watch_state.watched_manual = 0',
+    'WHERE excluded.watched OR watch_state.watched_manual = 0',
     variables: [
       Variable<int>(seriesId),
       Variable<int>(episode),

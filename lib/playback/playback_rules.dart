@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import '../domain/models/episode.dart';
 import '../domain/models/skip_mode.dart';
 import '../domain/models/skip_range.dart';
+import '../domain/watch_progress.dart';
 
 /// The player's DECISIONS, as pure functions of the numbers involved.
 ///
@@ -26,8 +27,10 @@ const Duration kEndOfFileGuard = Duration(milliseconds: 750);
 /// ENDING rather than the stream dying. A real ending is within a second or
 /// so (the outro seek stops [kEndOfFileGuard] short; a VBR duration estimate
 /// can be off by one); a drive pulled mid-play reports EOF wherever the
-/// buffer ran dry, minutes from the end.
-const Duration kCompletionTolerance = Duration(seconds: 5);
+/// buffer ran dry, minutes from the end. The SAME tolerance decides whether a
+/// saved position is a resume point ([hasResumePoint]) — within it, the
+/// episode is over either way.
+const Duration kCompletionTolerance = kEndOfEpisodeTolerance;
 
 /// How long the position may sit still while the engine says it is PLAYING
 /// before the session asks whether the file is still there. A volume that

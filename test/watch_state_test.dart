@@ -188,34 +188,63 @@ void main() {
       },
     );
 
-    test('a manual override WINS over the auto/threshold path', () async {
+    test('actually watching beats a hand-set "unwatched"', () async {
       await touch('Cowboy Bebop - 03.mkv', 800);
       await sync.sync([dir.path]);
-
-      expect(
-        await repo.setWatched(await episode(1, 3), watched: false),
-        isTrue,
-        reason: 'an untouched episode takes the auto path',
+      await repo.saveProgress(
+        await episode(1, 3),
+        position: const Duration(minutes: 10),
+        duration: const Duration(minutes: 24),
       );
-      // User manually marks UNWATCHED…
+      // User marks UNWATCHED by hand…
       await repo.setWatchedManual(await episode(1, 3), watched: false);
-      // …then the threshold tries to auto-mark watched — must be a no-op, and
-      // must SAY so, so the player keeps saving progress for the episode.
+      expect((await episode(1, 3)).watched, isFalse);
+      // …then watches it through: the playback mark applies (it used to be a
+      // no-op, so a pinned episode watched to its last second stayed unwatched
+      // and offered Continue into its credits forever), clears resume, and
+      // spends the pin so nothing lingers to fight the next mark.
+      await repo.setWatched(await episode(1, 3), watched: true);
+      final after = await episode(1, 3);
+      expect(after.watched, isTrue, reason: 'watching it is the stronger word');
+      expect(after.resumePosition, Duration.zero);
       expect(
-        await repo.setWatched(await episode(1, 3), watched: true),
+        (await db.watchStateFor(after.seriesId, 3))?.watchedManual,
         isFalse,
-      );
-      expect(
-        (await episode(1, 3)).watched,
-        isFalse,
-        reason: 'manual unwatched beats the auto threshold',
+        reason: 'the pin is spent',
       );
 
-      // And the reverse: manual watched survives an auto "unwatched" attempt.
+      // The reverse still holds: a hand-set WATCHED survives an automatic
+      // "unwatched" attempt.
       await repo.setWatchedManual(await episode(1, 3), watched: true);
       await repo.setWatched(await episode(1, 3), watched: false);
       expect((await episode(1, 3)).watched, isTrue);
     });
+
+    test(
+      'a position within five seconds of the end is not in progress',
+      () async {
+        await touch('Cowboy Bebop - 03.mkv', 800);
+        await sync.sync([dir.path]);
+        const d = Duration(minutes: 24);
+        await repo.saveProgress(
+          await episode(1, 3),
+          position: d - const Duration(milliseconds: 33),
+          duration: d,
+        );
+        final e = await episode(1, 3);
+        expect(e.watched, isFalse);
+        expect(
+          e.resumePosition,
+          d - const Duration(milliseconds: 33),
+          reason: 'the position is kept as information',
+        );
+        expect(
+          await repo.continueWatching(),
+          isEmpty,
+          reason: 'but the credits are not a place to come back to',
+        );
+      },
+    );
 
     test(
       'CONCURRENT progress saves and a manual mark cannot lose each other',

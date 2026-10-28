@@ -200,6 +200,15 @@ that answers nothing. `docs/runtime-walkthrough.md` is the human half.
   rounded-square set from it.
 
 ### Fixed
+- **An episode marked unwatched by hand, then watched through, is watched.**
+  The hand-set pin used to beat the playback mark too, so a pinned episode
+  played to its last second stayed unwatched, listed under Continue watching,
+  and its card offered Continue into the credits — pressing it opened the
+  file 33 ms from the end and it completed at once. Now watching the episode
+  is the stronger statement: the mark applies and the pin dissolves. And a
+  saved position within five seconds of the end counts as finished
+  everywhere at once — the card says Next, Continue watching leaves it out,
+  the tile shows no resume line, and the player starts over.
 - A loose language or audio word in a file name (`…_Eng_Dub_-_01_…`, `Title
   Dual Audio - 03`) no longer pollutes the parsed title, so the file
   identifies instead of landing in Unmatched; a title that finds nothing is
