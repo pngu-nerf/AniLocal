@@ -149,6 +149,47 @@ void main() {
       },
     );
 
+    test('bare-numbered files join their folder\'s show — including ones an '
+        'earlier scan had already matched on the bare number', () async {
+      await Directory('${dir.path}/Cowboy Bebop').create();
+      await touch('Cowboy Bebop/Cowboy Bebop - 01.mkv');
+      await touch('Cowboy Bebop/3.mkv');
+      await sync.sync([dir.path]);
+      // What the old parser left behind: "3" searched as a title and matched
+      // to some other show.
+      final wrong = (await db.allFileRows()).firstWhere(
+        (f) => f.relativePath == 'Cowboy Bebop/3.mkv',
+      );
+      expect(wrong.seriesId, 1, reason: 'read from the folder on a first scan');
+      await db.upsertFiles([
+        CachedFileRow(
+          folderPath: wrong.folderPath,
+          relativePath: wrong.relativePath,
+          fileSize: wrong.fileSize,
+          modifiedAtMs: wrong.modifiedAtMs,
+          seriesId: 1,
+          episodeNumber: null,
+          parsedTitle: '3',
+          matchScore: 0.67,
+          releaseGroup: null,
+          pendingIdentification: false,
+        ),
+      ]);
+
+      // Bytes unchanged, but the path no longer reads as "3": identified again.
+      final s = await sync.sync([dir.path]);
+      expect(s.processed, 1);
+      final healed = (await db.allFileRows()).firstWhere(
+        (f) => f.relativePath == 'Cowboy Bebop/3.mkv',
+      );
+      expect(healed.parsedTitle, 'Cowboy Bebop');
+      expect(healed.episodeNumber, 3);
+      expect(healed.seriesId, 1);
+
+      // And settled: the next scan leaves it alone.
+      expect((await sync.sync([dir.path])).unchanged, 2);
+    });
+
     test('a confirmed-unmatched file is re-identified once the parser reads it '
         'differently, and not before', () async {
       await touch('Cowboy Bebop - 01.mkv');
@@ -363,6 +404,6 @@ class _JunkTitleParser implements FilenameParser {
   const _JunkTitleParser();
 
   @override
-  ParsedFilename parse(String filename) =>
-      ParsedFilename(rawName: filename, title: 'Zzz Junk', episodeNumber: 1);
+  ParsedFilename parse(String path) =>
+      ParsedFilename(rawName: path, title: 'Zzz Junk', episodeNumber: 1);
 }

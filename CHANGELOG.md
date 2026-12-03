@@ -220,6 +220,13 @@ that answers nothing. `docs/runtime-walkthrough.md` is the human half.
   rounded-square set from it.
 
 ### Fixed
+- **A file named only by its episode joins its folder's show.** `3.mp4` in
+  a folder called `Magical Explorer` used to be searched as the title "3" and
+  filed under whichever show has a 3 in its name. A name with no title of its
+  own (`3.mp4`, `Episode 3.mkv`, `S01E03.mkv`) is now read from its folder,
+  stepping over a `Season 2` folder; a name that has a title still ignores
+  the folder. Files an earlier scan filed that way are corrected by the next
+  Scan; a fix-match is left alone.
 - **An episode marked unwatched by hand, then watched through, is watched.**
   The hand-set pin used to beat the playback mark too, so a pinned episode
   played to its last second stayed unwatched, listed under Continue watching,

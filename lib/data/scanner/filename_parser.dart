@@ -11,7 +11,7 @@ class ParsedFilename {
     this.releaseGroup,
   });
 
-  /// Original filename (with extension), for reference/debugging.
+  /// The file's own name (with extension, no folders), for reference/debugging.
   final String rawName;
 
   /// Cleaned title text to search AniList with.
@@ -31,6 +31,9 @@ class ParsedFilename {
 /// swappable (today a heuristic, tomorrow a better port) without touching
 /// anything else. Pure and network-free — matching to AniList happens elsewhere.
 abstract interface class FilenameParser {
-  /// Parse a single video [filename] (basename, extension included) into parts.
-  ParsedFilename parse(String filename);
+  /// Parse one video file into parts. [path] is the file's path RELATIVE to
+  /// its library folder (`/`-separated, extension included); a bare filename
+  /// is the one-segment case. The name decides; the enclosing folders are
+  /// consulted only when the name carries no title of its own (`03.mkv`).
+  ParsedFilename parse(String path);
 }

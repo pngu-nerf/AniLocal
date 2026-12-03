@@ -122,5 +122,68 @@ void main() {
       expect(p.title, 'One Punch Man 2nd Season');
       expect(p.episodeNumber, 1);
     });
+
+    // A name with no title of its own is read from its folder. Measured on a
+    // real library: "Magical Explorer/3.mp4" … "10.mp4" were searched as "3",
+    // "4", … and each landed on a different show with that digit in its name.
+    group('a name that is only an episode', () {
+      test('bare number: title from the folder, the number is the episode', () {
+        final p = parser.parse('Magical Explorer/3.mp4');
+        expect(p.title, 'Magical Explorer');
+        expect(p.episodeNumber, 3);
+        expect(p.rawName, '3.mp4');
+      });
+
+      test('bare number with trailing noise and a version', () {
+        expect(parser.parse('Show Name/10 1080p.mp4').episodeNumber, 10);
+        final p = parser.parse('Show Name/04v2.mkv');
+        expect(p.title, 'Show Name');
+        expect(p.episodeNumber, 4);
+      });
+
+      test(
+        '"Episode 3" / "S01E03" keep their own episode, borrow the title',
+        () {
+          final a = parser.parse('Show Name/Episode 3.mkv');
+          expect(a.title, 'Show Name');
+          expect(a.episodeNumber, 3);
+          final b = parser.parse('Show Name/S02E03.mkv');
+          expect(b.title, 'Show Name');
+          expect(b.seasonNumber, 2);
+          expect(b.episodeNumber, 3);
+        },
+      );
+
+      test('a season folder is stepped over and gives the season', () {
+        final p = parser.parse('Show Name/Season 2/05.mkv');
+        expect(p.title, 'Show Name');
+        expect(p.seasonNumber, 2);
+        expect(p.episodeNumber, 5);
+      });
+
+      test('the folder name is cleaned like a title, numbers kept', () {
+        final a = parser.parse('[Group] Mob Psycho 100 (BD 1080p)/07.mkv');
+        expect(a.title, 'Mob Psycho 100');
+        expect(a.episodeNumber, 7);
+        final b = parser.parse('Cyberpunk S1/02.mkv');
+        expect(b.title, 'Cyberpunk');
+        expect(b.seasonNumber, 1);
+      });
+
+      test('loose in the library root: read as before (no folder to ask)', () {
+        final p = parser.parse('86.mkv');
+        expect(p.title, '86');
+        expect(p.episodeNumber, isNull);
+      });
+    });
+
+    test(
+      'a titled name ignores its folder — a mis-filed episode stays itself',
+      () {
+        final p = parser.parse('Magical Explorer/Cowboy Bebop - 05.mkv');
+        expect(p.title, 'Cowboy Bebop');
+        expect(p.episodeNumber, 5);
+      },
+    );
   });
 }

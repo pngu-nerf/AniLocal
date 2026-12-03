@@ -25,7 +25,6 @@ import '../domain/models/source_preference.dart';
 import '../domain/models/sync_control.dart';
 import '../domain/models/sync_summary.dart';
 import '../domain/models/titles.dart';
-import '../domain/paths.dart';
 import 'source_health.dart';
 
 /// A file's identity in the cache: the owning folder's STABLE identity (the
@@ -222,11 +221,11 @@ class LibrarySync {
         ];
     if (rekeys.isNotEmpty) await cache.rekeyOverrides(rekeys);
 
-    // Parse the deltas and collect distinct titles (parse the file's basename,
-    // the last segment of its relative path).
+    // Parse the deltas and collect distinct titles. The parser gets the whole
+    // relative path: the name decides, and a name with no title of its own
+    // ("03.mkv") is read from its folder.
     final parsed = {
-      for (final key in deltas.toIdentify)
-        key: parser.parse(basenameOf(key.$2)),
+      for (final key in deltas.toIdentify) key: parser.parse(key.$2),
     };
     final deltaTitles = <String, String>{}; // normalised -> a sample spelling
     final filesByTitle = <String, List<FileKey>>{};
@@ -552,11 +551,15 @@ class LibrarySync {
   /// every scan (this is how it auto-resolves once back online) even though the
   /// file on disk hasn't changed. A confirmed-unmatched row (seriesId null,
   /// pending false) is NOT retried — it stays put until fix-match — with ONE
-  /// exception: when the parser now reads its name to a DIFFERENT title (the
+  /// exception: when the parser now reads its path to a DIFFERENT title (the
   /// noise list learned a word), the earlier no-match was for a query that no
-  /// longer exists, so it is identified again. That keeps the incremental
-  /// rule honest — the same failed title is never shopped around twice, and
-  /// the check is a local parse, no network. Removed = cached files not found
+  /// longer exists, so it is identified again. The same holds for a MATCHED
+  /// row: a match made on a title the parser no longer reads (`03.mkv` once
+  /// searched as "3", now read from its folder) was an answer to a question
+  /// nobody is asking any more. That keeps the incremental rule honest — the
+  /// same title is never shopped around twice, the check is a local parse
+  /// with no network, and a fix-match is untouched (overrides live in their
+  /// own table and win at read time). Removed = cached files not found
   /// this scan, EXCEPT those under a folder we couldn't read/resolve
   /// (preserve those — access lapsed or volume unplugged).
   _Deltas _classifyDeltas(
@@ -572,12 +575,9 @@ class LibrarySync {
           c != null && c.fileSize == s.size && c.modifiedAtMs == s.modifiedMs;
       final isPending =
           c != null && c.seriesId == null && c.pendingIdentification;
-      final rereadUnmatched =
-          c != null &&
-          c.seriesId == null &&
-          !c.pendingIdentification &&
-          _parsesDifferently(key, c);
-      if (bytesUnchanged && !isPending && !rereadUnmatched) {
+      final reread =
+          c != null && !c.pendingIdentification && _parsesDifferently(key, c);
+      if (bytesUnchanged && !isPending && !reread) {
         unchanged++;
       } else {
         toIdentify.add(key);
@@ -594,12 +594,13 @@ class LibrarySync {
     );
   }
 
-  /// True when today's parser reads [key]'s name to a non-empty title that is
+  /// True when today's parser reads [key]'s path to a non-empty title that is
   /// not the one cached on [c] (compared normalised, the same way titles are
-  /// grouped for lookup). Re-parsed once more at the delta step (cheap, and
-  /// only the few confirmed-unmatched rows reach here).
+  /// grouped for lookup). Runs for every identified row on every scan — a
+  /// pure string parse, no I/O — and the few that differ are parsed once more
+  /// at the delta step.
   bool _parsesDifferently(FileKey key, CachedFileRow c) {
-    final fresh = parser.parse(basenameOf(key.$2)).title;
+    final fresh = parser.parse(key.$2).title;
     if (fresh.isEmpty) return false;
     return normalizeTitle(fresh) != normalizeTitle(c.parsedTitle);
   }

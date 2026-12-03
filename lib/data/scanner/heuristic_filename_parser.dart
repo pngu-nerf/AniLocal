@@ -127,10 +127,71 @@ class HeuristicFilenameParser implements FilenameParser {
   static final RegExp _crc = RegExp(r'^[0-9a-fA-F]{8}$');
   static final RegExp _version = RegExp(r'^v\d+$', caseSensitive: false);
 
-  @override
-  ParsedFilename parse(String filename) {
-    var name = filename.replaceFirst(_ext, '');
+  // A folder that names a season and nothing else ("Season 2", "S02"): it
+  // carries the season number, and the show's name is one level further up.
+  static final RegExp _seasonFolder = RegExp(
+    r'^(?:season|s)[ ._-]*(\d{1,2})$',
+    caseSensitive: false,
+  );
 
+  @override
+  ParsedFilename parse(String path) {
+    final segments = path.split('/').where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) return ParsedFilename(rawName: path, title: '');
+    final filename = segments.last;
+    final own = _parseName(filename);
+
+    // The name says which show it is: the folders play no part. This is every
+    // ordinarily named release, and it is why a mis-filed episode still lands
+    // on its own show rather than on the folder's.
+    final bare = own.episodeNumber == null
+        ? _numberWithVersion.firstMatch(own.title)
+        : null;
+    if (own.title.isNotEmpty && bare == null) return own;
+
+    // The name carries NO title — only an episode ("03.mkv", "Episode 3.mkv",
+    // "S01E03.mkv"). Searching for "3" finds whichever show has a 3 in its
+    // name, so the show is read from the nearest folder that names one. A
+    // file loose in the library root has no such folder (the root itself is
+    // not part of the path) and keeps the reading it always had.
+    final folder = _folderTitle(segments.sublist(0, segments.length - 1));
+    if (folder == null) return own;
+    return ParsedFilename(
+      rawName: filename,
+      title: folder.title,
+      episodeNumber:
+          own.episodeNumber ??
+          (bare == null ? null : int.parse(bare.group(1)!)),
+      seasonNumber: own.seasonNumber ?? folder.season,
+      releaseGroup: own.releaseGroup,
+    );
+  }
+
+  /// The show the enclosing [folders] name (outermost first), or null when
+  /// none does. Walks up from the file, stepping over pure season folders.
+  ({String title, int? season})? _folderTitle(List<String> folders) {
+    int? season;
+    for (final folder in folders.reversed) {
+      final sm = _seasonFolder.firstMatch(folder.trim());
+      if (sm != null) {
+        season ??= int.parse(sm.group(1)!);
+        continue;
+      }
+      final (:tokens, group: _) = _tokenize(folder);
+      for (final t in tokens) {
+        final m = _seasonOnly.firstMatch(t);
+        if (m != null) season ??= int.parse(m.group(1)!);
+      }
+      // No episode detection on a folder: "Mob Psycho 100" is a whole title.
+      final title = _titleFrom(tokens);
+      if (title.isEmpty) return null;
+      return (title: title, season: season);
+    }
+    return null;
+  }
+
+  /// [name] without a leading `[Group]`, brackets and separators, as tokens.
+  static ({List<String> tokens, String? group}) _tokenize(String name) {
     String? group;
     final gm = _leadingGroup.firstMatch(name);
     if (gm != null) {
@@ -151,6 +212,39 @@ class HeuristicFilenameParser implements FilenameParser {
         .split(RegExp(r'\s+'))
         .where((t) => t.isNotEmpty)
         .toList();
+    return (tokens: tokens, group: group);
+  }
+
+  /// The title [tokens] spell once separators, noise, season markers and a
+  /// known source prefix are dropped.
+  static String _titleFrom(List<String> tokens) {
+    final titleTokens = tokens
+        .where(
+          (t) =>
+              t != '-' &&
+              !_isNoise(t) &&
+              !_seasonOnly.hasMatch(t) &&
+              !_version.hasMatch(t),
+        )
+        .toList();
+
+    // Drop a known bare source prefix when it leads the title (keep at least
+    // one token). General unknown prefixes are handled by the identifier's
+    // retry instead.
+    if (titleTokens.length > 1 &&
+        _sourcePrefixes.contains(titleTokens.first.toLowerCase())) {
+      titleTokens.removeAt(0);
+    }
+
+    return titleTokens
+        .join(' ')
+        .replaceAll(RegExp(r'^[\s\-_:]+|[\s\-_:]+$'), '')
+        .trim();
+  }
+
+  /// One file's own name, folders ignored.
+  ParsedFilename _parseName(String filename) {
+    final (:tokens, :group) = _tokenize(filename.replaceFirst(_ext, ''));
 
     int? season;
     int? episode;
@@ -224,29 +318,7 @@ class HeuristicFilenameParser implements FilenameParser {
       }
     }
 
-    final titleTokens = tokens
-        .sublist(0, titleEnd)
-        .where(
-          (t) =>
-              t != '-' &&
-              !_isNoise(t) &&
-              !_seasonOnly.hasMatch(t) &&
-              !_version.hasMatch(t),
-        )
-        .toList();
-
-    // Drop a known bare source prefix when it leads the title (keep at least
-    // one token). General unknown prefixes are handled by the identifier's
-    // retry instead.
-    if (titleTokens.length > 1 &&
-        _sourcePrefixes.contains(titleTokens.first.toLowerCase())) {
-      titleTokens.removeAt(0);
-    }
-
-    final title = titleTokens
-        .join(' ')
-        .replaceAll(RegExp(r'^[\s\-_:]+|[\s\-_:]+$'), '')
-        .trim();
+    final title = _titleFrom(tokens.sublist(0, titleEnd));
 
     return ParsedFilename(
       rawName: filename,
