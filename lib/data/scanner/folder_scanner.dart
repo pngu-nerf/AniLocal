@@ -68,6 +68,13 @@ class FileSystemFolderScanner extends FolderScanner {
     '.vtt',
   };
 
+  /// A file of this name in a subfolder keeps that folder, and everything
+  /// below it, out of the library: extras, other media, anything that should
+  /// sit on the same drive without being scanned or landing in Unmatched.
+  /// The name is the one Jellyfin and Emby already honour, so a folder
+  /// marked for them is marked here. Empty is fine; its content is not read.
+  static const String ignoreMarker = '.ignore';
+
   /// Video or subtitle, by extension (case-insensitive).
   static bool isVideoOrSubtitleName(String name) {
     final dot = name.lastIndexOf('.');
@@ -86,7 +93,8 @@ class FileSystemFolderScanner extends FolderScanner {
   /// EVERY file under [folderPath] (not only video) with its fingerprint, off
   /// the UI isolate — the fetch's before/after listing, which has to see a
   /// non-video arrival to flag it. Same walk as [statVideoFiles], same blind
-  /// spots: dot-files and dot-folders are skipped, folder links not followed.
+  /// spots: dot-files and dot-folders are skipped, a folder holding
+  /// [ignoreMarker] is skipped, folder links not followed.
   Future<Map<String, FileSig>> statFiles(String folderPath) async {
     final result = await Isolate.run(
       () => _walkAndStat(folderPath, _acceptAll),
@@ -159,6 +167,11 @@ class FileSystemFolderScanner extends FolderScanner {
         skipped.add(dir.path);
         continue;
       }
+      // The user's own "not part of the library" mark: nothing in this
+      // folder or below it is listed. Not applied to the ROOT — that folder
+      // was chosen by hand in Settings, and a library that silently scans to
+      // nothing is worse than one that scans.
+      if (entries.any((e) => basenameOf(e.path) == ignoreMarker)) continue;
       _collect(entries, files, pending, skipped, accept);
     }
 

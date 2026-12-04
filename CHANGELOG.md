@@ -12,6 +12,11 @@ ten times the reference one, a drive that unplugs, a quit mid-scan, a network
 that answers nothing. `docs/runtime-walkthrough.md` is the human half.
 
 ### Added
+- **Keep a folder out of the library with a `.ignore` file.** A subfolder
+  that contains a file named `.ignore` (empty is fine — the same mark
+  Jellyfin and Emby honour) is skipped by Scan with everything below it, so
+  other media can share the drive without landing in Unmatched. Files
+  already scanned from it leave the library at the next Scan.
 - **Fetch: search mode, for a show you have none of.** A script whose header
   says `# anilocal: mode search` adds a **Script** tab to the header, left of
   Scan. Pressing it runs your script in a terminal window — inside the same

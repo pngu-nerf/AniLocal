@@ -58,6 +58,22 @@ void main() {
       },
     );
 
+    test('a folder holding ".ignore" is left out, with everything below it; '
+        'the same file in the library root changes nothing', () async {
+      await writeFile('Show - 01.mkv');
+      await writeFile('Not Anime/.ignore');
+      await writeFile('Not Anime/Some.Movie.2017.1080p.mkv');
+      await writeFile('Not Anime/Extras/Deeper - 01.mkv');
+      await writeFile('.ignore'); // the root was chosen by hand: still scanned
+
+      final files = await scanner.findVideoFiles(root.path);
+
+      expect(names(files), ['Show - 01.mkv']);
+      // The fetch's all-files listing has the same blind spot.
+      final all = await scanner.statFiles(root.path);
+      expect(all.keys.where((p) => p.contains('Not Anime')), isEmpty);
+    });
+
     test(
       'skips a permission-denied subdir instead of aborting the walk',
       () async {
