@@ -46,6 +46,18 @@ const _manifest = ScriptManifest(
   isExecutable: true,
 );
 
+const _searchManifest = ScriptManifest(
+  path: _script,
+  sha256: _hash,
+  text: '#!/bin/sh\n# anilocal: mode search\necho hi\n',
+  permissions: [],
+  isExecutable: true,
+  searchMode: true,
+);
+
+const _searchTooltip =
+    'Run your Fetch script in search mode (opens a terminal)';
+
 const _show = Series(
   seriesId: 7,
   titles: Titles(romaji: 'Dragon Ball', english: 'Dragon Ball'),
@@ -69,13 +81,19 @@ class _Rig {
     String approvedHash = _hash,
     bool ready = true,
     List<Episode>? episodes,
+    bool search = false,
+    bool declaresSearch = true,
   }) {
     repo = FakeLibraryRepository(
       series: const [_show],
       folders: ['/lib'],
       episodes: {7: episodes ?? _owned()},
     );
-    runner = FakeFetchRunner(manifests: {_script: _manifest});
+    runner = FakeFetchRunner(
+      manifests: {
+        _script: search && declaresSearch ? _searchManifest : _manifest,
+      },
+    );
     settings = RecorderSettings(
       fetch: ready
           ? FetchSettings(
@@ -83,6 +101,7 @@ class _Rig {
               approvedHash: approvedHash,
               destination: '/lib',
               fenceEnabled: false,
+              searchMode: search,
             )
           : FetchSettings.defaults,
     );
@@ -184,7 +203,7 @@ void main() {
 
       final request = rig.runner.requests.single;
       expect(request.episode, 3);
-      expect(request.series.seriesId, 7);
+      expect(request.series?.seriesId, 7);
       expect(request.destination, '/lib');
       expect(request.scriptPath, _script);
       expect(request.showDirectory, '/lib/Dragon Ball');
@@ -390,6 +409,102 @@ void main() {
       rig.runner.gate!.complete();
       await tester.pumpAndSettle();
       expect(rig.scans, 1, reason: 'the queued scan ran when the fetch ended');
+    });
+  });
+
+  group('the header\'s Script tab (search mode)', () {
+    testWidgets('absent unless the approved script declared the mode', (
+      tester,
+    ) async {
+      await _pump(tester, _Rig());
+      expect(find.byTooltip(_searchTooltip), findsNothing);
+      expect(findXpLabel('Script'), findsNothing);
+    });
+
+    testWidgets('present, left of Scan; a press runs the script with NO show '
+        'and the report lists what arrived', (tester) async {
+      final rig = _Rig(search: true)
+        ..runner.outcome = FetchOutcome(
+          startedAt: DateTime(2026),
+          duration: Duration.zero,
+          exitCode: 0,
+          arrived: const [
+            ArrivedFile(path: '/lib/New Show/01.mkv', size: 1, isVideo: true),
+          ],
+        );
+      await _pump(tester, rig);
+      expect(rig.services.fetch.searchReady.value, isTrue);
+      final tab = find.byTooltip(_searchTooltip);
+      expect(tab, findsOneWidget);
+      expect(
+        tester.getCenter(tab).dx,
+        lessThan(tester.getCenter(find.byTooltip('Scan library folders')).dx),
+      );
+
+      await tester.tap(tab);
+      await tester.pumpAndSettle();
+      final request = rig.runner.requests.single;
+      expect(request.isSearch, isTrue);
+      expect(request.series, isNull);
+      expect(request.episode, isNull);
+      expect(request.destination, '/lib');
+      expect(request.scriptPath, _script);
+
+      expect(find.text('Script search'), findsOneWidget);
+      expect(find.textContaining('01.mkv'), findsWidgets);
+      await tester.tap(findXpLabel('Scan and close'));
+      await tester.pumpAndSettle();
+      expect(rig.scans, 1);
+    });
+
+    testWidgets('while its terminal is open the tab is Cancel, Scan waits, '
+        'and the cards offer no second script run', (tester) async {
+      final rig = _Rig(search: true)..runner.gate = Completer<void>();
+      await _pump(tester, rig);
+      await tester.tap(find.byTooltip(_searchTooltip));
+      await tester.pump();
+      await tester.pump();
+      expect(rig.services.fetch.searching, isTrue);
+      expect(find.byTooltip(_searchTooltip), findsNothing);
+      expect(find.byTooltip('Wait for the fetch to finish'), findsOneWidget);
+      final cancel = find.byTooltip(
+        'Stop the script running in the terminal window',
+      );
+      expect(cancel, findsOneWidget);
+
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(rig.services.fetch.searching, isFalse);
+      expect(rig.services.fetching.value, isFalse);
+      // Cancelled with nothing arrived: the report offers only Close.
+      expect(findXpLabel('Scan and close'), findsNothing);
+    });
+
+    testWidgets('a script that no longer declares the mode is not run that '
+        'way, and the tab goes', (tester) async {
+      // Settings remember a declaration the file (same hash, in this fake)
+      // does not make: the press re-reads the file and refuses.
+      final rig = _Rig(search: true, declaresSearch: false);
+      await _pump(tester, rig);
+      await tester.tap(find.byTooltip(_searchTooltip));
+      await tester.pumpAndSettle();
+      expect(rig.runner.requests, isEmpty);
+      expect(
+        find.textContaining('does not declare search mode'),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(_searchTooltip), findsNothing);
+    });
+
+    testWidgets('a script changed since approval: no run, approval cleared', (
+      tester,
+    ) async {
+      final rig = _Rig(search: true, approvedHash: 'somethingelse');
+      await _pump(tester, rig);
+      await tester.tap(find.byTooltip(_searchTooltip));
+      await tester.pumpAndSettle();
+      expect(rig.runner.requests, isEmpty);
+      expect(rig.settings.fetch.approvedHash, isNull);
     });
   });
 

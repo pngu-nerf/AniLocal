@@ -218,6 +218,9 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
     _services.fetch.fetching.addListener(_onFetchingChanged);
     _services.fetch.state.addListener(_onFetchChanged);
     _services.fetch.arrivedUnscanned.addListener(_onFetchChanged);
+    // Written by this page's own reload, but also cleared by a press that
+    // finds the script changed — the tab must go then, without a reload.
+    _services.fetch.searchReady.addListener(_onFetchChanged);
     _reload();
     fireAndForget('homepage toggles', _loadHomepageToggles);
     fireAndForget('continue-collapsed setting', () async {
@@ -243,6 +246,9 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
 
   /// A fetch ended: the scan it held back (a Folders change, the report's own
   /// "Scan and close", a Scan press) runs now.
+  /// The header's Script tab: the Fetch script in search mode.
+  Future<void> _search() => searchWithScript(context, _services, onScan: _scan);
+
   void _onFetchingChanged() {
     if (!mounted) return;
     setState(() {});
@@ -286,6 +292,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
     _services.fetch.fetching.removeListener(_onFetchingChanged);
     _services.fetch.state.removeListener(_onFetchChanged);
     _services.fetch.arrivedUnscanned.removeListener(_onFetchChanged);
+    _services.fetch.searchReady.removeListener(_onFetchChanged);
     _searchController.dispose();
     _gridScroll.dispose();
     super.dispose();
@@ -340,6 +347,13 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
             missingEnabled &&
             _services.fetch.available &&
             fetchSettings.isReady &&
+            folders.any((f) => f.path == fetchSettings.destination);
+        // The header's Script tab, for every page (see
+        // `FetchControl.searchReady`). Not tied to the placeholders feature:
+        // a search is for a show the library has none of.
+        _services.fetch.searchReady.value =
+            (_services.fetch.runner?.supportsSearch ?? false) &&
+            fetchSettings.isSearchReady &&
             folders.any((f) => f.path == fetchSettings.destination);
         _snapshot = snapshot;
         _hiddenForActions = hidden;
@@ -823,6 +837,9 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
       onSettings: _openSettings,
       progress: _services.scan.progress.value,
       onStopScan: _services.scanning.value ? _services.scan.stop : null,
+      onSearch: _services.fetch.searchReady.value ? _search : null,
+      searching: _services.fetch.searching,
+      onCancelSearch: _services.fetch.cancelSearch,
       // Unknown until the first snapshot lands: an action fails ABSENT only
       // when its precondition is KNOWN to be gone.
       canScan: _series == null || _folderCount > 0,

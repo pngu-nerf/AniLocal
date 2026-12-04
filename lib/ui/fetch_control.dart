@@ -43,9 +43,51 @@ class FetchControl {
     const {},
   );
 
+  /// Whether the header offers the Script tab: an approved script that
+  /// declared search mode, a destination that is still a library folder, and
+  /// a platform that can open a terminal. LIVE, and written by the library
+  /// page from each reload (it already reads the settings and the folders) —
+  /// the same arrangement as `unmatchedCount`, so the show page and the
+  /// player read one answer rather than a push-time copy.
+  final ValueNotifier<bool> searchReady = ValueNotifier(false);
+
   FetchCancellation? _cancellation;
 
   bool get available => runner != null;
+
+  /// A search-mode run is live (its terminal window is open).
+  bool get searching => state.value is FetchSearching;
+
+  /// Run the script in SEARCH mode — a terminal window, no show named. The
+  /// same refusals and the same one-at-a-time rule as [start]; the report
+  /// carries one run with no show, and nothing is marked arrived-unscanned
+  /// (no card knows which show the files belong to until a scan reads them).
+  Future<FetchOutcome> startSearch(FetchRequest request) async {
+    assert(request.isSearch);
+    final r = runner;
+    if (r == null) throw StateError('no fetch runner in this build');
+    if (scanning.value) throw const FetchBlockedByScan();
+    if (state.value is! FetchIdle) throw const FetchAlreadyRunning();
+    final cancellation = _cancellation = FetchCancellation();
+    state.value = FetchSearching(startedAt: DateTime.now());
+    fetching.value = true;
+    try {
+      final outcome = await r.run(
+        request,
+        onEvent: (_) {},
+        cancellation: cancellation,
+      );
+      lastRun.value = FetchReport(
+        runs: [FetchRunResult.search(outcome: outcome)],
+        finishedAt: DateTime.now(),
+      );
+      return outcome;
+    } finally {
+      _cancellation = null;
+      state.value = const FetchIdle();
+      fetching.value = false;
+    }
+  }
 
   /// Run the script for one episode. Refuses while a scan or another fetch
   /// runs (one library operation at a time). The state returns to idle BEFORE
@@ -56,13 +98,18 @@ class FetchControl {
     required String seriesTitle,
   }) async {
     final r = runner;
+    final series = request.series;
+    final episode = request.episode;
     if (r == null) throw StateError('no fetch runner in this build');
+    if (series == null || episode == null) {
+      throw ArgumentError('a search request goes through startSearch');
+    }
     if (scanning.value) throw const FetchBlockedByScan();
-    if (state.value is FetchRunning) throw const FetchAlreadyRunning();
+    if (state.value is! FetchIdle) throw const FetchAlreadyRunning();
     final cancellation = _cancellation = FetchCancellation();
     state.value = FetchRunning(
-      seriesId: request.series.seriesId,
-      episode: request.episode,
+      seriesId: series.seriesId,
+      episode: episode,
       startedAt: DateTime.now(),
       dryRun: request.dryRun,
     );
@@ -74,14 +121,14 @@ class FetchControl {
         cancellation: cancellation,
       );
       if (!request.dryRun && outcome.arrived.isNotEmpty) {
-        markArrived(request.series.seriesId, request.episode);
+        markArrived(series.seriesId, episode);
       }
       lastRun.value = FetchReport(
         runs: [
           FetchRunResult(
-            seriesId: request.series.seriesId,
+            seriesId: series.seriesId,
             seriesTitle: seriesTitle,
-            episode: request.episode,
+            episode: episode,
             outcome: outcome,
           ),
         ],
@@ -114,8 +161,13 @@ class FetchControl {
   /// two — so every surface can show it and the button cannot be pressed
   /// twice.
   void cancel() {
-    if (state.value case final FetchRunning s when !s.cancelling) {
-      state.value = s.copyWith(cancelling: true);
+    switch (state.value) {
+      case final FetchRunning s when !s.cancelling:
+        state.value = s.copyWith(cancelling: true);
+      case final FetchSearching s when !s.cancelling:
+        state.value = s.copyWith(cancelling: true);
+      default:
+        break;
     }
     _cancellation?.cancel();
   }
@@ -125,6 +177,15 @@ class FetchControl {
     _cancellation?.cancel();
     await runner?.terminate();
   }
+
+  /// The Script tab's Cancel for the live search, or null when there is
+  /// nothing to cancel or Cancel was already pressed (the tab is then
+  /// spent). A tear-off of this object, so a header spec carrying it
+  /// compares equal from one build to the next.
+  VoidCallback? get cancelSearch => switch (state.value) {
+    FetchSearching(cancelling: false) => cancel,
+    _ => null,
+  };
 
   void markArrived(int seriesId, int episode) {
     final next = {
@@ -143,5 +204,6 @@ class FetchControl {
     fetching.dispose();
     lastRun.dispose();
     arrivedUnscanned.dispose();
+    searchReady.dispose();
   }
 }

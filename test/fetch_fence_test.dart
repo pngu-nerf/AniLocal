@@ -21,6 +21,8 @@ void main() {
         expect(p, contains('(subpath "/usr")'));
         expect(p, contains('(subpath "/private/var/folders")'));
         expect(p, contains('(allow file-write* (literal "/dev/null")'));
+        // Search mode types into the script: `stty` needs ioctl on the tty.
+        expect(p, contains('(allow file-ioctl (regex #"^/dev/tty"))'));
       },
     );
 

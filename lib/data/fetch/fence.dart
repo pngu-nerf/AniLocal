@@ -88,7 +88,7 @@ class MacSandboxFence implements Fence {
 /// `(import "system.sb")` supplies the base process rights (a hand-written
 /// list of them did not compile). Reads of the system trees keep interpreters
 /// and tools working; writes are allowed only to `/dev/null`, ttys and the
-/// per-user temp area, plus each read-write rule. The temp area is every
+/// per-user temp area, plus each read-write rule; ttys also get `ioctl`. The temp area is every
 /// app's temp and cache, so this is a fence, not isolation —
 /// `docs/fetch-script.md` says so.
 ///
@@ -111,7 +111,12 @@ String sandboxProfile(List<FenceRule> rules) {
     ..writeln(
       '(allow file-write* (literal "/dev/null") (regex #"^/dev/tty") '
       '(subpath "/private/var/folders"))',
-    );
+    )
+    // Terminal control on a tty, for search mode (the script is typed into):
+    // without it `stty` fails with "TIOCGETD: Operation not permitted", so a
+    // prompt cannot turn echo off or read a key. Proven in a pty on macOS 27;
+    // reading a line and `isatty` already worked through the `/dev` rules.
+    ..writeln('(allow file-ioctl (regex #"^/dev/tty"))');
   for (final r in rules) {
     if (!r.path.startsWith('/')) continue;
     final q = '(subpath "${sbplEscape(r.path)}")';

@@ -133,7 +133,12 @@ abstract interface class SettingsRepository {
 
   /// Choose (or clear, with null) the Fetch script. [approvedHash] is the
   /// SHA-256 the user approved; a script set without one is not ready.
-  Future<void> setFetchScript(String? path, {String? approvedHash});
+  /// [searchMode] is what that approved text declared, recorded with the pin.
+  Future<void> setFetchScript(
+    String? path, {
+    String? approvedHash,
+    bool searchMode = false,
+  });
 
   /// The library folder fetched files land in; null clears it.
   Future<void> setFetchDestination(String? path);

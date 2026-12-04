@@ -157,7 +157,7 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
           ),
       ];
       widget.model
-        ..setFetchScript(path, approvedHash: m.sha256)
+        ..setFetchScript(path, approvedHash: m.sha256, searchMode: m.searchMode)
         ..setFetchAllowList(_dedupe(rules));
       setState(() {
         _manifest = m;
@@ -545,6 +545,20 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
         ),
       ];
     }
+    if (state is FetchSearching) {
+      return [
+        SettingRow(
+          label: 'Running',
+          subtitle: 'Script search, in a terminal window',
+          control: XpButton(
+            dense: true,
+            icon: Icons.stop,
+            label: state.cancelling ? 'Cancelling…' : 'Cancel',
+            onPressed: state.cancelling ? null : _control?.cancel,
+          ),
+        ),
+      ];
+    }
     if (report == null) {
       return const [
         SettingRow(label: 'No run yet', subtitle: 'Nothing has been fetched.'),
@@ -559,9 +573,7 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
         : 'Exit ${o.exitCode} after ${o.duration.inSeconds}s.';
     return [
       SettingRow(
-        label: run.seriesTitle.isEmpty
-            ? 'Episode ${run.episode}'
-            : '${run.seriesTitle} · Episode ${run.episode}',
+        label: run.label,
         subtitle:
             '$what ${o.arrived.length} file(s) arrived'
             '${o.modified.isEmpty ? '' : ', ${o.modified.length} changed'}.',

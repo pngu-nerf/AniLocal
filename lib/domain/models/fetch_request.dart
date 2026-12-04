@@ -11,10 +11,14 @@ const int kFetchApiVersion = 1;
 /// Everything the app tells a Fetch script about ONE episode of ONE show. The
 /// app passes facts and runs the user's own program; it never knows where the
 /// episode comes from. This is the whole of what it says.
+///
+/// [FetchRequest.search] is the other shape: NO show and NO episode — the
+/// script is run in a terminal to find something itself, and only a script
+/// whose header declares the mode is ever asked.
 class FetchRequest extends Equatable {
   const FetchRequest({
-    required this.series,
-    required this.episode,
+    required Series this.series,
+    required int this.episode,
     required this.destination,
     required this.scriptPath,
     required this.scriptHome,
@@ -25,6 +29,21 @@ class FetchRequest extends Equatable {
     this.fenceEnabled = true,
   });
 
+  const FetchRequest.search({
+    required this.destination,
+    required this.scriptPath,
+    required this.scriptHome,
+    this.fenceRules = const [],
+    this.fenceEnabled = true,
+  }) : series = null,
+       episode = null,
+       showDirectory = null,
+       filesPresent = const [],
+       dryRun = false;
+
+  /// True for a search-mode run: no show, no episode, a terminal.
+  bool get isSearch => series == null;
+
   /// The approved script to run.
   final String scriptPath;
 
@@ -33,10 +52,12 @@ class FetchRequest extends Equatable {
   final List<FenceRule> fenceRules;
   final bool fenceEnabled;
 
-  final Series series;
+  /// The show wanted; null in search mode.
+  final Series? series;
 
-  /// The anchored (AniList-faithful) episode position wanted.
-  final int episode;
+  /// The anchored (AniList-faithful) episode position wanted; null in
+  /// search mode.
+  final int? episode;
 
   /// The library folder the user chose for fetched files (its path IS its
   /// identity in this codebase).

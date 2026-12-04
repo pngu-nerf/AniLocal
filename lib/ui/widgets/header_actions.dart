@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/sync_control.dart';
 
-import '../settings/settings_actions.dart' show kWaitForFetchTooltip;
+import '../settings/settings_actions.dart'
+    show kWaitForFetchTooltip, waitTooltipFor;
 import '../theme/xp_tokens.dart';
 import '../theme/xp_widgets.dart';
 
 /// The app actions at the TOP-RIGHT of the title bar, as labelled tabs (icon +
-/// title) that hang to the bar's bottom edge — Scan, Unmatched (only when
-/// [unmatchedCount] > 0), Settings. Sources is deliberately NOT here: it is a
-/// settings category now, reached through ⚙ like every other setting, so the
+/// title) that hang to the bar's bottom edge — Script (only when [onSearch]
+/// is set), Scan, Unmatched (only when [unmatchedCount] > 0), Settings.
+/// Sources is deliberately NOT here: it is a settings category now, reached through ⚙ like every other setting, so the
 /// header keeps ONE door into configuration rather than two. Shared by EVERY
 /// screen with the header (home + detail + theater) so the header looks
 /// identical everywhere; only the back button (a title-bar leading) differs.
@@ -21,6 +22,9 @@ class HeaderActionsBar extends StatelessWidget {
     this.onStopScan,
     this.canScan = true,
     this.fetching = false,
+    this.onSearch,
+    this.searching = false,
+    this.onCancelSearch,
     required this.unmatchedCount,
     required this.onUnmatched,
     required this.onScan,
@@ -40,6 +44,11 @@ class HeaderActionsBar extends StatelessWidget {
 
   /// See `AppActions.fetching`: the spinner shows and Scan waits.
   final bool fetching;
+
+  /// See `AppActions.onSearch` / `searching` / `onCancelSearch`.
+  final Future<void> Function()? onSearch;
+  final bool searching;
+  final VoidCallback? onCancelSearch;
   final int unmatchedCount;
   final VoidCallback onUnmatched;
   final Future<void> Function() onScan;
@@ -71,6 +80,29 @@ class HeaderActionsBar extends StatelessWidget {
           ),
           const SizedBox(width: 8),
         ],
+        // "Script": the user's Fetch script in SEARCH mode, in a terminal —
+        // the way to get a show the library has none of. Left of Scan, since
+        // a scan is what follows it. While its terminal is open the same tab
+        // is CANCEL, as Scan becomes Stop. Absent without a script that
+        // declared the mode.
+        if (searching)
+          XpTitleTab(
+            icon: Icons.stop_circle_outlined,
+            label: onCancelSearch == null ? 'Cancelling…' : 'Cancel',
+            tooltip: 'Stop the script running in the terminal window',
+            showLabel: showLabel,
+            onPressed: onCancelSearch,
+          )
+        else if (onSearch != null)
+          XpTitleTab(
+            icon: Icons.terminal,
+            label: 'Script',
+            tooltip:
+                waitTooltipFor(scanning: scanning, fetching: fetching) ??
+                'Run your Fetch script in search mode (opens a terminal)',
+            showLabel: showLabel,
+            onPressed: scanning || fetching ? null : onSearch,
+          ),
         // "Scan": it walks the library folders. "Refresh metadata", in
         // Settings, is the OTHER operation (network only, no files) — the two
         // used to share the word "sync" and users could not tell them apart.

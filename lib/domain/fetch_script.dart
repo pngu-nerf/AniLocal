@@ -50,6 +50,26 @@ List<ScriptPermission> parseScriptPermissions(String text) {
   return out;
 }
 
+final RegExp _modeDeclaration = RegExp(r'^#\s*anilocal:\s*mode\s+search\s*$');
+
+/// Whether a script's header declares `# anilocal: mode search` — that it
+/// understands being run with NO show and NO episode, in a terminal, to find
+/// something itself (`docs/fetch-script.md`, "Search mode"). Read from the
+/// same header lines as [parseScriptPermissions], under the same cap. A
+/// script that does not say so is never run that way: the facts it would get
+/// carry nulls an API-1 script was never promised.
+bool parseScriptSearchMode(String text) {
+  var n = 0;
+  for (final raw in text.split('\n')) {
+    if (++n > kScriptHeaderMaxLines) break;
+    final line = raw.trimRight();
+    if (line.isEmpty) continue;
+    if (!line.startsWith('#')) break;
+    if (_modeDeclaration.hasMatch(line)) return true;
+  }
+  return false;
+}
+
 /// What the app learned about a script file when it was chosen or is about
 /// to run: its pinned hash, its text (shown read-only at approval), what it
 /// asks for, and whether the OS will execute it.
@@ -60,6 +80,7 @@ class ScriptManifest extends Equatable {
     required this.text,
     required this.permissions,
     required this.isExecutable,
+    this.searchMode = false,
   });
 
   final String path;
@@ -68,8 +89,18 @@ class ScriptManifest extends Equatable {
   final List<ScriptPermission> permissions;
   final bool isExecutable;
 
+  /// The header declares `# anilocal: mode search` ([parseScriptSearchMode]).
+  final bool searchMode;
+
   @override
-  List<Object?> get props => [path, sha256, text, permissions, isExecutable];
+  List<Object?> get props => [
+    path,
+    sha256,
+    text,
+    permissions,
+    isExecutable,
+    searchMode,
+  ];
 }
 
 /// The allow-list a fresh approval starts from: the destination and the

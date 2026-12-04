@@ -43,6 +43,7 @@ class DriftSettingsRepository implements SettingsRepository {
   // rows on purpose: a path with no hash is "chosen, not approved".
   static const _fetchScriptPathKey = 'fetch_script_path';
   static const _fetchScriptHashKey = 'fetch_script_sha256';
+  static const _fetchScriptSearchKey = 'fetch_script_search';
   static const _fetchDestinationKey = 'fetch_destination';
   static const _fetchAllowListKey = 'fetch_allow_list';
   static const _fetchFenceEnabledKey = 'fetch_fence_enabled';
@@ -253,13 +254,14 @@ class DriftSettingsRepository implements SettingsRepository {
   Future<FetchSettings> loadFetchSettings() async {
     String? text(String? raw) =>
         (raw == null || raw.trim().isEmpty) ? null : raw.trim();
-    final (path, hash, destination, allow, fence, mute) = await (
+    final (path, hash, destination, allow, fence, mute, search) = await (
       _db.getSetting(_fetchScriptPathKey),
       _db.getSetting(_fetchScriptHashKey),
       _db.getSetting(_fetchDestinationKey),
       _db.getSetting(_fetchAllowListKey),
       _loadBool(_fetchFenceEnabledKey, fallback: true),
       _loadBool(_fetchMuteNonVideoKey, fallback: false),
+      _loadBool(_fetchScriptSearchKey, fallback: false),
     ).wait;
     return FetchSettings(
       scriptPath: text(path),
@@ -268,15 +270,24 @@ class DriftSettingsRepository implements SettingsRepository {
       allowList: decodeFenceRules(allow ?? ''),
       fenceEnabled: fence,
       muteNonVideo: mute,
+      searchMode: search,
     );
   }
 
   @override
-  Future<void> setFetchScript(String? path, {String? approvedHash}) =>
-      _db.transaction(() async {
-        await _db.setSetting(_fetchScriptPathKey, path ?? '');
-        await _db.setSetting(_fetchScriptHashKey, approvedHash ?? '');
-      });
+  Future<void> setFetchScript(
+    String? path, {
+    String? approvedHash,
+    bool searchMode = false,
+  }) => _db.transaction(() async {
+    await _db.setSetting(_fetchScriptPathKey, path ?? '');
+    await _db.setSetting(_fetchScriptHashKey, approvedHash ?? '');
+    // Only an APPROVED script's declaration counts.
+    await _db.setSetting(
+      _fetchScriptSearchKey,
+      '${approvedHash != null && searchMode}',
+    );
+  });
 
   @override
   Future<void> setFetchDestination(String? path) =>
@@ -322,6 +333,7 @@ class DriftSettingsRepository implements SettingsRepository {
     _panelWidthKey,
     _fetchScriptPathKey,
     _fetchScriptHashKey,
+    _fetchScriptSearchKey,
     _fetchDestinationKey,
     _fetchAllowListKey,
     _fetchFenceEnabledKey,

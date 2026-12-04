@@ -45,6 +45,9 @@ String scanningTitle(SyncProgress? progress) {
 /// The readout line while a Fetch script runs — the twin of [scanningTitle]:
 /// which episode, and the script's own status word when it gave one.
 String fetchingTitle(FetchState state) {
+  if (state is FetchSearching) {
+    return state.cancelling ? 'Cancelling search…' : 'Script search · Terminal';
+  }
   if (state is! FetchRunning) return 'Fetching…';
   final status = state.status;
   final progress = state.progress;
@@ -107,10 +110,25 @@ class AppActions extends HeaderActions {
     this.onStopScan,
     this.canScan = true,
     this.fetching = false,
+    this.onSearch,
+    this.searching = false,
+    this.onCancelSearch,
   });
 
   final bool scanning;
   final int unmatchedCount;
+
+  /// Runs the Fetch script in search mode (a terminal window). NULL means
+  /// the tab is ABSENT — no approved script that declared the mode, or a
+  /// platform with no terminal to open. An action fails absent.
+  final Future<void> Function()? onSearch;
+
+  /// A search-mode run is live: the tab is its Cancel.
+  final bool searching;
+
+  /// Cancels the live search; null once Cancel has been pressed (the tab
+  /// then reads "Cancelling" and is spent).
+  final VoidCallback? onCancelSearch;
 
   /// True while a Fetch script runs: the spinner shows, and Scan is disabled
   /// with the fetch's own wait sentence (one library operation at a time).
@@ -143,6 +161,9 @@ class AppActions extends HeaderActions {
     onStopScan,
     canScan,
     fetching,
+    searching,
+    onSearch,
+    onCancelSearch,
     // Callbacks are stable method tear-offs on the page's State, so they
     // participate in equality without defeating it.
     onScan,

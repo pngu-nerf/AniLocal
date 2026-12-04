@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../domain/fetch_runner.dart';
 import '../../domain/fetch_script.dart';
 import '../../domain/models/fetch_outcome.dart';
 import '../../domain/models/fetch_report.dart';
 import '../../domain/models/fetch_request.dart';
+import '../../domain/models/fetch_settings.dart';
 import '../../domain/models/fetch_state.dart';
 import '../../domain/models/series.dart';
 import '../../domain/paths.dart';
@@ -35,45 +37,10 @@ Future<void> fetchEpisode(
   required HeaderHooks header,
 }) async {
   final fetch = services.fetch;
-  final runner = fetch.runner;
-  if (runner == null) return;
-
-  final settings = await services.settings.loadFetchSettings();
-  final path = settings.scriptPath;
-  final approved = settings.approvedHash;
-  final destination = settings.destination;
-  if (!context.mounted) return;
-  if (path == null || approved == null || destination == null) {
-    showNotice(
-      context,
-      'Set up a Fetch script in Settings › Scripts first.',
-      duration: kNoticeMedium,
-    );
-    return;
-  }
-
-  final ScriptManifest manifest;
-  try {
-    manifest = await runner.inspectScript(path);
-  } catch (e) {
-    if (context.mounted) {
-      showFailure(context, "Couldn't read the fetch script.", e);
-    }
-    return;
-  }
-  if (manifest.sha256 != approved) {
-    // The pin is the protection: a swapped script never runs on an old yes.
-    await services.settings.setFetchScript(path);
-    if (context.mounted) {
-      showNotice(
-        context,
-        'The fetch script changed. Review it in Settings › Scripts.',
-        duration: kNoticeLong,
-        problem: true,
-      );
-    }
-    return;
-  }
+  final ready = await _approvedScript(context, services);
+  if (ready == null) return;
+  final (:runner, :settings, :path, :approved, :destination, manifest: _) =
+      ready;
 
   final episodes = await services.repository.episodesFor(series.seriesId);
   // Every copy of every episode: the active file and each source's file.
@@ -95,29 +62,15 @@ Future<void> fetchEpisode(
     fenceEnabled: settings.fenceEnabled,
   );
 
-  var disconnected = false;
-  final watch = services.folderChanges.listen((change) {
-    if (change.isDisconnect && change.path == destination) {
-      disconnected = true;
-      fetch.cancel();
-    }
-  });
-  FetchOutcome outcome;
-  try {
-    outcome = await fetch.start(request, seriesTitle: series.displayTitle);
-  } on FetchBlockedByScan catch (e) {
-    if (context.mounted) showNotice(context, e.userMessage, problem: true);
-    return;
-  } on FetchAlreadyRunning catch (e) {
-    if (context.mounted) showNotice(context, e.userMessage, problem: true);
-    return;
-  } finally {
-    // Not awaited: the report must not wait on a stream's cancel (an empty
-    // stream's cancel can resolve arbitrarily late), and nothing here needs
-    // it to have finished.
-    unawaited(watch.cancel());
-  }
   if (!context.mounted) return;
+  final run = await _runWatchingDestination(
+    context,
+    services,
+    destination,
+    () => fetch.start(request, seriesTitle: series.displayTitle),
+  );
+  if (run == null || !context.mounted) return;
+  final (:outcome, :disconnected) = run;
 
   if (disconnected && outcome.cancelled) {
     final choice = await showFetchInterruption(
@@ -136,6 +89,178 @@ Future<void> fetchEpisode(
     return;
   }
 
+  await _showReport(context, services, settings, header.onScan);
+}
+
+/// Run the Fetch script in SEARCH mode: the flow behind the header's Script
+/// tab, on every page that has the header.
+///
+/// The same gate as [fetchEpisode] — settings, then the pin RE-VERIFIED
+/// against the file as it is now — plus the one this mode adds: the approved
+/// text must DECLARE the mode, or its facts (no show, no episode) would reach
+/// a script that was never promised them. Then the script runs in a terminal
+/// window through `FetchControl` (one library operation at a time), the
+/// destination's drive is watched as for any fetch, and the same report
+/// lists what arrived. [onScan] is the page's own Scan, for "Scan and close".
+Future<void> searchWithScript(
+  BuildContext context,
+  LibraryServices services, {
+  required Future<void> Function() onScan,
+}) async {
+  final fetch = services.fetch;
+  final ready = await _approvedScript(context, services);
+  if (ready == null) return;
+  final (:runner, :settings, :path, :approved, :destination, :manifest) = ready;
+  if (!manifest.searchMode || !runner.supportsSearch) {
+    // The tab read `searchReady` at the library's last reload; this is the
+    // check that counts.
+    fetch.searchReady.value = false;
+    if (context.mounted) {
+      showNotice(
+        context,
+        'This script does not declare search mode '
+        '("# anilocal: mode search").',
+        duration: kNoticeLong,
+        problem: true,
+      );
+    }
+    return;
+  }
+
+  final request = FetchRequest.search(
+    destination: destination,
+    scriptPath: path,
+    scriptHome: await runner.scriptHomeFor(approved),
+    fenceRules: settings.allowList,
+    fenceEnabled: settings.fenceEnabled,
+  );
+  if (!context.mounted) return;
+  final run = await _runWatchingDestination(
+    context,
+    services,
+    destination,
+    () => fetch.startSearch(request),
+  );
+  if (run == null || !context.mounted) return;
+
+  if (run.disconnected && run.outcome.cancelled) {
+    final choice = await showFetchInterruption(
+      context,
+      FetchInterruption.destinationDisconnected,
+    );
+    if (choice == FetchInterruptionChoice.retry && context.mounted) {
+      await searchWithScript(context, services, onScan: onScan);
+    }
+    return;
+  }
+  await _showReport(context, services, settings, onScan);
+}
+
+/// Steps 1 and 2 of every script run: the Fetch settings, and the pin
+/// re-verified against the script file as it is NOW. Null when the run must
+/// not happen — the user has already been told why.
+Future<
+  ({
+    FetchRunner runner,
+    FetchSettings settings,
+    String path,
+    String approved,
+    String destination,
+    ScriptManifest manifest,
+  })?
+>
+_approvedScript(BuildContext context, LibraryServices services) async {
+  final runner = services.fetch.runner;
+  if (runner == null) return null;
+
+  final settings = await services.settings.loadFetchSettings();
+  final path = settings.scriptPath;
+  final approved = settings.approvedHash;
+  final destination = settings.destination;
+  if (!context.mounted) return null;
+  if (path == null || approved == null || destination == null) {
+    showNotice(
+      context,
+      'Set up a Fetch script in Settings › Scripts first.',
+      duration: kNoticeMedium,
+    );
+    return null;
+  }
+
+  final ScriptManifest manifest;
+  try {
+    manifest = await runner.inspectScript(path);
+  } catch (e) {
+    if (context.mounted) {
+      showFailure(context, "Couldn't read the fetch script.", e);
+    }
+    return null;
+  }
+  if (manifest.sha256 != approved) {
+    // The pin is the protection: a swapped script never runs on an old yes.
+    await services.settings.setFetchScript(path);
+    services.fetch.searchReady.value = false;
+    if (context.mounted) {
+      showNotice(
+        context,
+        'The fetch script changed. Review it in Settings › Scripts.',
+        duration: kNoticeLong,
+        problem: true,
+      );
+    }
+    return null;
+  }
+  return (
+    runner: runner,
+    settings: settings,
+    path: path,
+    approved: approved,
+    destination: destination,
+    manifest: manifest,
+  );
+}
+
+/// Run [start] while watching [destination]'s drive: a disconnect cancels
+/// the run and is reported back so the caller can ask Retry/Stop. Null when
+/// the control refused (a scan or another fetch is running) — said already.
+Future<({FetchOutcome outcome, bool disconnected})?> _runWatchingDestination(
+  BuildContext context,
+  LibraryServices services,
+  String destination,
+  Future<FetchOutcome> Function() start,
+) async {
+  var disconnected = false;
+  final watch = services.folderChanges.listen((change) {
+    if (change.isDisconnect && change.path == destination) {
+      disconnected = true;
+      services.fetch.cancel();
+    }
+  });
+  try {
+    return (outcome: await start(), disconnected: disconnected);
+  } on FetchBlockedByScan catch (e) {
+    if (context.mounted) showNotice(context, e.userMessage, problem: true);
+    return null;
+  } on FetchAlreadyRunning catch (e) {
+    if (context.mounted) showNotice(context, e.userMessage, problem: true);
+    return null;
+  } finally {
+    // Not awaited: the report must not wait on a stream's cancel (an empty
+    // stream's cancel can resolve arbitrarily late), and nothing here needs
+    // it to have finished.
+    unawaited(watch.cancel());
+  }
+}
+
+/// Step 4: the report of the run that just ended. "Scan and close" runs
+/// [onScan], the page's own Scan.
+Future<void> _showReport(
+  BuildContext context,
+  LibraryServices services,
+  FetchSettings settings,
+  Future<void> Function() onScan,
+) async {
+  final fetch = services.fetch;
   final report = fetch.lastRun.value;
   if (report == null) return;
   final scanNow = await showFetchReport(
@@ -145,7 +270,7 @@ Future<void> fetchEpisode(
     openFile: services.playback.current?.fileRef,
     onDeleted: (deleted) => fetch.lastRun.value = _without(report, deleted),
   );
-  if (scanNow && context.mounted) await header.onScan();
+  if (scanNow && context.mounted) await onScan();
 }
 
 /// The show's existing folder inside [destination], when any of its [files]
@@ -166,11 +291,8 @@ FetchReport _without(FetchReport report, String path) => FetchReport(
   finishedAt: report.finishedAt,
   runs: [
     for (final r in report.runs)
-      FetchRunResult(
-        seriesId: r.seriesId,
-        seriesTitle: r.seriesTitle,
-        episode: r.episode,
-        outcome: FetchOutcome(
+      r.withOutcome(
+        FetchOutcome(
           startedAt: r.outcome.startedAt,
           duration: r.outcome.duration,
           exitCode: r.outcome.exitCode,

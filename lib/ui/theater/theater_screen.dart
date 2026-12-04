@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/episode.dart';
 import '../../domain/models/series.dart';
+import '../fetch/fetch_flow.dart';
 import '../library_services.dart';
 import '../routes.dart';
 import '../scan_control.dart';
@@ -109,6 +110,7 @@ class _TheaterScreenState extends State<TheaterScreen> with HeaderPublisher {
     // A fetch's state reaches this header too (spinner + title); republish
     // only — a fetch changes nothing this page shows.
     widget.services.fetch.state.addListener(_onFetchChanged);
+    widget.services.fetch.searchReady.addListener(_onFetchChanged);
     // The player is the ONLY place fullscreen has an exit (⛶ / Escape), so it
     // is the only place the window is allowed to enter it. Scoped to exactly
     // this screen's lifetime; the runner force-exits when it goes away.
@@ -123,6 +125,7 @@ class _TheaterScreenState extends State<TheaterScreen> with HeaderPublisher {
     widget.services.scan.progress.removeListener(_onScanningChanged);
     widget.services.unmatchedCount.removeListener(_onScanningChanged);
     widget.services.fetch.state.removeListener(_onFetchChanged);
+    widget.services.fetch.searchReady.removeListener(_onFetchChanged);
     _scanReload?.cancel();
     WindowChrome.fullscreen.removeListener(_onWindowFullscreenChanged);
     unawaited(WindowChrome.setFullscreenAllowed(false));
@@ -278,8 +281,15 @@ class _TheaterScreenState extends State<TheaterScreen> with HeaderPublisher {
       onStopScan: widget.services.scanning.value
           ? widget.services.scan.stop
           : null,
+      onSearch: widget.services.fetch.searchReady.value ? _search : null,
+      searching: widget.services.fetch.searching,
+      onCancelSearch: widget.services.fetch.cancelSearch,
     ),
   );
+
+  /// The header's Script tab: the Fetch script in search mode.
+  Future<void> _search() =>
+      searchWithScript(context, widget.services, onScan: widget.header.onScan);
 
   @override
   Widget build(BuildContext context) {

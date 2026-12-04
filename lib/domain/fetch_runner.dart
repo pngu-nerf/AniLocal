@@ -18,8 +18,14 @@ abstract interface class FetchRunner {
   /// state — also its HOME and TMPDIR while it runs. Created on demand.
   Future<String> scriptHomeFor(String sha256);
 
+  /// Whether this platform can run a script in SEARCH mode — in a terminal
+  /// window the user types into. False and the header's Script tab is absent.
+  bool get supportsSearch;
+
   /// Run the script once, for one episode. Protocol lines reach [onEvent] as
-  /// they arrive; everything else is bounded into the outcome's tails. Never
+  /// they arrive; everything else is bounded into the outcome's tails. A
+  /// [FetchRequest.search] runs in a terminal window instead, with no show
+  /// named: its output is the terminal's, so no event and no tail. Never
   /// throws for anything the script does — a script that cannot start is an
   /// outcome with [FetchOutcome.failure] set.
   Future<FetchOutcome> run(

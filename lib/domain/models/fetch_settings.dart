@@ -15,6 +15,7 @@ class FetchSettings extends Equatable {
     this.allowList = const [],
     this.fenceEnabled = true,
     this.muteNonVideo = false,
+    this.searchMode = false,
   });
 
   /// How a fresh install starts: nothing chosen, fence on.
@@ -39,8 +40,15 @@ class FetchSettings extends Equatable {
   /// Hide the loud "not a video" flag in the report.
   final bool muteNonVideo;
 
+  /// The script AS APPROVED declared `# anilocal: mode search`. Recorded
+  /// with the hash, so it is exactly as trustworthy as the pin.
+  final bool searchMode;
+
   bool get isReady =>
       scriptPath != null && approvedHash != null && destination != null;
+
+  /// The gate the header's Script tab stands behind.
+  bool get isSearchReady => isReady && searchMode;
 
   FetchSettings copyWith({
     String? Function()? scriptPath,
@@ -49,6 +57,7 @@ class FetchSettings extends Equatable {
     List<FenceRule>? allowList,
     bool? fenceEnabled,
     bool? muteNonVideo,
+    bool? searchMode,
   }) => FetchSettings(
     scriptPath: scriptPath == null ? this.scriptPath : scriptPath(),
     approvedHash: approvedHash == null ? this.approvedHash : approvedHash(),
@@ -56,6 +65,7 @@ class FetchSettings extends Equatable {
     allowList: allowList ?? this.allowList,
     fenceEnabled: fenceEnabled ?? this.fenceEnabled,
     muteNonVideo: muteNonVideo ?? this.muteNonVideo,
+    searchMode: searchMode ?? this.searchMode,
   );
 
   @override
@@ -66,5 +76,6 @@ class FetchSettings extends Equatable {
     allowList,
     fenceEnabled,
     muteNonVideo,
+    searchMode,
   ];
 }

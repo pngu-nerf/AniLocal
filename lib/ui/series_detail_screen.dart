@@ -147,6 +147,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     // republish and recompute, never a full reload per progress event.
     _services.fetch.state.addListener(_onFetchChanged);
     _services.fetch.arrivedUnscanned.addListener(_onFetchChanged);
+    _services.fetch.searchReady.addListener(_onFetchChanged);
     unawaited(_reload());
   }
 
@@ -207,6 +208,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
     _services.accessIssues.removeListener(_onFolderHealthChanged);
     _services.fetch.state.removeListener(_onFetchChanged);
     _services.fetch.arrivedUnscanned.removeListener(_onFetchChanged);
+    _services.fetch.searchReady.removeListener(_onFetchChanged);
     _scanReload?.cancel();
     _scroll.dispose();
     _searchController.dispose();
@@ -742,8 +744,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       onSettings: _openSettings,
       progress: _services.scan.progress.value,
       onStopScan: _services.scanning.value ? _services.scan.stop : null,
+      onSearch: _services.fetch.searchReady.value ? _search : null,
+      searching: _services.fetch.searching,
+      onCancelSearch: _services.fetch.cancelSearch,
     ),
   );
+
+  /// The header's Script tab: the Fetch script in search mode.
+  Future<void> _search() => searchWithScript(context, _services, onScan: _scan);
 
   ({
     List<Episode> eps,

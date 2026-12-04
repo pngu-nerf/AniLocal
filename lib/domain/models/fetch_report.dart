@@ -2,7 +2,8 @@ import 'package:equatable/equatable.dart';
 
 import 'fetch_outcome.dart';
 
-/// One episode's run inside a report.
+/// One run inside a report: one episode's, or a search-mode session (no
+/// show, no episode — [seriesId] and [episode] are then null).
 class FetchRunResult extends Equatable {
   const FetchRunResult({
     required this.seriesId,
@@ -11,12 +12,33 @@ class FetchRunResult extends Equatable {
     required this.outcome,
   });
 
-  final int seriesId;
+  const FetchRunResult.search({required this.outcome})
+    : seriesId = null,
+      seriesTitle = '',
+      episode = null;
+
+  final int? seriesId;
   final String seriesTitle;
 
   /// The anchored episode position that was asked for.
-  final int episode;
+  final int? episode;
   final FetchOutcome outcome;
+
+  /// The same run with another [outcome] (a deleted arrival removed).
+  FetchRunResult withOutcome(FetchOutcome outcome) => FetchRunResult(
+    seriesId: seriesId,
+    seriesTitle: seriesTitle,
+    episode: episode,
+    outcome: outcome,
+  );
+
+  /// What this run was for, as ONE line — the report dialog's heading and
+  /// Settings › Scripts › Last run both show it.
+  String get label => episode == null
+      ? 'Script search'
+      : seriesTitle.isEmpty
+      ? 'Episode $episode'
+      : '$seriesTitle · Episode $episode';
 
   @override
   List<Object?> get props => [seriesId, seriesTitle, episode, outcome];

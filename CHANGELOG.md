@@ -12,6 +12,15 @@ ten times the reference one, a drive that unplugs, a quit mid-scan, a network
 that answers nothing. `docs/runtime-walkthrough.md` is the human half.
 
 ### Added
+- **Fetch: search mode, for a show you have none of.** A script whose header
+  says `# anilocal: mode search` adds a **Script** tab to the header, left of
+  Scan. Pressing it runs your script in a terminal window — inside the same
+  fence — where it can ask what you want and fetch as many files as that
+  takes; the tab reads Cancel while the window is open, and afterwards the
+  usual report lists what arrived and offers a scan. The facts say
+  `"mode": "search"` with no show and no episode (`docs/fetch-script.md`).
+  macOS only for now. The fence now lets a script control its terminal
+  (`stty`), which a prompt needs.
 - **Fetch (slice 1 of 3): a script of your own fetches a missing episode.**
   Settings has an eighth tab, **Scripts**, right after Folders: choose a
   script, review its text and what its header asks for, approve it — it is

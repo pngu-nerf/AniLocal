@@ -27,10 +27,15 @@ class RecorderSettings extends FakeSettings {
   @override
   Future<FetchSettings> loadFetchSettings() async => fetch;
   @override
-  Future<void> setFetchScript(String? path, {String? approvedHash}) async {
+  Future<void> setFetchScript(
+    String? path, {
+    String? approvedHash,
+    bool searchMode = false,
+  }) async {
     fetch = fetch.copyWith(
       scriptPath: () => path,
       approvedHash: () => approvedHash,
+      searchMode: approvedHash != null && searchMode,
     );
     writes.add('fetchScript=$path:${approvedHash ?? ''}');
   }

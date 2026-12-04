@@ -219,12 +219,24 @@ class SettingsModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setFetchScript(String? path, {String? approvedHash}) {
+  void setFetchScript(
+    String? path, {
+    String? approvedHash,
+    bool searchMode = false,
+  }) {
+    final search = approvedHash != null && searchMode;
     fetch = fetch.copyWith(
       scriptPath: () => path,
       approvedHash: () => approvedHash,
+      searchMode: search,
     );
-    unawaited(repository.setFetchScript(path, approvedHash: approvedHash));
+    unawaited(
+      repository.setFetchScript(
+        path,
+        approvedHash: approvedHash,
+        searchMode: search,
+      ),
+    );
     notifyListeners();
   }
 

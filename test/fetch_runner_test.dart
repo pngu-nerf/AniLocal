@@ -325,4 +325,224 @@ sleep 30
     final out = await run.timeout(const Duration(seconds: 10));
     expect(out.exitCode, isNot(0));
   });
+
+  // Search mode with NO terminal: the opener runs the wrapper under a plain
+  // `sh`, which is everything a terminal does for it except the keyboard and
+  // the process group (so Cancel takes the fallback path here; the group
+  // path is the one a real terminal gives — `docs/runtime-walkthrough.md`).
+  group('search mode', () {
+    late ProcessFetchRunner terminal;
+
+    ProcessFetchRunner withOpener(
+      TerminalOpener open, {
+      Duration startGrace = const Duration(seconds: 10),
+    }) => ProcessFetchRunner(
+      fence: const NoFence(),
+      scriptsRoot: () async => scripts,
+      killGrace: const Duration(milliseconds: 500),
+      openTerminal: open,
+      terminalStartGrace: startGrace,
+      terminalPoll: const Duration(milliseconds: 50),
+      // The wrapper is POSIX `sh`; said outright so the suite's Linux run
+      // exercises it too, where the app itself does not offer the mode yet.
+      operatingSystem: 'macos',
+    );
+
+    FetchRequest search(String scriptPath) => FetchRequest.search(
+      destination: dest.path,
+      scriptPath: scriptPath,
+      scriptHome: '${scripts.path}/home',
+      fenceEnabled: false,
+    );
+
+    setUp(() {
+      terminal = withOpener((wrapper) async {
+        unawaited(Process.start('/bin/sh', [wrapper]));
+        return true;
+      });
+    });
+
+    test('offered on macOS only', () async {
+      expect(terminal.supportsSearch, isTrue);
+      final linux = ProcessFetchRunner(
+        fence: const NoFence(),
+        scriptsRoot: () async => scripts,
+        operatingSystem: 'linux',
+      );
+      expect(linux.supportsSearch, isFalse);
+      final s = await script('exit 0');
+      final out = await linux.run(search(s), onEvent: (_) {});
+      expect(out.failure, ProcessFetchRunner.failureSearchUnsupported);
+    });
+
+    test('inspectScript reads the declaration', () async {
+      final yes = await script('# anilocal: mode search\nexit 0');
+      expect((await terminal.inspectScript(yes)).searchMode, isTrue);
+      final no = await script('exit 0');
+      expect((await terminal.inspectScript(no)).searchMode, isFalse);
+    });
+
+    test('runs through the wrapper: mode-search facts with no show, the '
+        'script\'s own exit code, and what arrived', () async {
+      final s = await script('''
+cp "\$1" "\$HOME/seen.json"
+echo "\$ANILOCAL_MODE:\${ANILOCAL_EPISODE-unset}" > "\$HOME/env"
+pwd > "\$HOME/cwd"
+mkdir -p "${dest.path}/New Show"
+echo x > "${dest.path}/New Show/01.mkv"
+exit 3
+''');
+      final out = await terminal
+          .run(search(s), onEvent: (_) {})
+          .timeout(const Duration(seconds: 15));
+      expect(out.failure, isNull);
+      expect(out.exitCode, 3);
+      expect(out.cancelled, isFalse);
+      expect(out.arrived.single.path, endsWith('/New Show/01.mkv'));
+      expect(out.stdoutTail, isEmpty, reason: 'the output is the terminal\'s');
+
+      final home = '${scripts.path}/home';
+      final facts = File('$home/seen.json').readAsStringSync();
+      expect(facts, contains('"mode": "search"'));
+      expect(facts, contains('"show": null'));
+      expect(facts, contains('"episode": null'));
+      expect(File('$home/env').readAsStringSync().trim(), 'search:unset');
+      expect(
+        File('$home/cwd').readAsStringSync().trim(),
+        endsWith(root.path.split('/').last),
+        reason: 'the script\'s own folder, as for a silent run',
+      );
+      expect(AppLog.dump(), contains('Fetch: search exit 3'));
+    });
+
+    test('Cancel reaches the script, which gets to clean up', () async {
+      final marker = '${root.path}/cleaned';
+      final s = await script('''
+sleep 30 &
+CHILD=\$!
+trap 'kill \$CHILD 2>/dev/null; touch "$marker"; exit 143' TERM
+wait \$CHILD
+''');
+      final cancel = FetchCancellation();
+      final run = terminal.run(
+        search(s),
+        onEvent: (_) {},
+        cancellation: cancel,
+      );
+      // Once the wrapper has announced itself the script is about to start.
+      final pid = File('${scripts.path}/home/search.pid');
+      while (!pid.existsSync()) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      cancel.cancel();
+      final out = await run.timeout(const Duration(seconds: 15));
+      expect(out.cancelled, isTrue);
+      expect(out.succeeded, isFalse);
+      expect(File(marker).existsSync(), isTrue);
+      expect(out.exitCode, 143);
+    });
+
+    test('a session that dies without recording an exit code ends the wait '
+        '(the terminal app quit, the wrapper was killed)', () async {
+      // Short, because killing the wrapper orphans it: it ends by itself.
+      final s = await script('sleep 3');
+      final run = terminal.run(search(s), onEvent: (_) {});
+      final pidFile = File('${scripts.path}/home/search.pid');
+      while (!pidFile.existsSync() ||
+          pidFile.readAsStringSync().trim().isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final pid = int.parse(pidFile.readAsStringSync().trim());
+      // The WRAPPER, outright: it never gets to write the exit code.
+      Process.killPid(pid, ProcessSignal.sigkill);
+      final out = await run.timeout(const Duration(seconds: 15));
+      expect(out.exitCode, -1);
+      expect(out.succeeded, isFalse);
+      expect(out.cancelled, isFalse);
+    });
+
+    test('a terminal that cannot be opened, or never starts the wrapper, is '
+        'the app\'s failure — not a hang', () async {
+      final s = await script('exit 0');
+      final refused = withOpener((_) async => false);
+      expect(
+        (await refused.run(search(s), onEvent: (_) {})).failure,
+        ProcessFetchRunner.failureTerminal,
+      );
+      final silent = withOpener(
+        (_) async => true,
+        startGrace: const Duration(milliseconds: 200),
+      );
+      final out = await silent
+          .run(search(s), onEvent: (_) {})
+          .timeout(const Duration(seconds: 10));
+      expect(out.failure, ProcessFetchRunner.failureTerminal);
+      expect(
+        File('${scripts.path}/home/search.command').existsSync(),
+        isFalse,
+        reason: 'withdrawn: a terminal that wakes later runs nothing',
+      );
+    });
+
+    test('Cancel before the terminal has started anything ends the run at '
+        'once and withdraws the wrapper, so it cannot start later', () async {
+      final s = await script('exit 0');
+      final slow = withOpener((_) async => true);
+      final cancel = FetchCancellation();
+      final run = slow.run(search(s), onEvent: (_) {}, cancellation: cancel);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      cancel.cancel();
+      final out = await run.timeout(const Duration(seconds: 5));
+      expect(out.cancelled, isTrue);
+      expect(out.failure, isNull);
+      expect(File('${scripts.path}/home/search.command').existsSync(), isFalse);
+    });
+
+    test('a previous run\'s exit code is not read as this run\'s', () async {
+      final home = Directory('${scripts.path}/home')..createSync();
+      File('${home.path}/search.exit').writeAsStringSync('7\n');
+      final s = await script('exit 0');
+      final out = await terminal
+          .run(search(s), onEvent: (_) {})
+          .timeout(const Duration(seconds: 15));
+      expect(out.exitCode, 0);
+    });
+  });
+
+  group('searchWrapperScript', () {
+    test('quotes every word; a quote in a path cannot end the word', () {
+      expect(shQuote("it's"), "'it'\\''s'");
+      final w = searchWrapperScript(
+        exe: '/usr/bin/sandbox-exec',
+        args: const [
+          '-p',
+          '(deny default)\n(allow "x")',
+          "/s/it's.sh",
+          '/f.json',
+        ],
+        workingDirectory: "/s/My Scripts",
+        environment: const {'ANILOCAL_MODE': 'search', 'HOME': '/h h'},
+        pidPath: '/h h/search.pid',
+        exitPath: '/h h/search.exit',
+      );
+      expect(w, startsWith('#!/bin/sh\n'));
+      expect(w, contains("cd '/s/My Scripts' || finish 126"));
+      expect(w, contains("export ANILOCAL_MODE='search'"));
+      expect(w, contains("export HOME='/h h'"));
+      expect(
+        w,
+        contains(
+          "'/usr/bin/sandbox-exec' '-p' '(deny default)\n(allow \"x\")' "
+          "'/s/it'\\''s.sh' '/f.json'",
+        ),
+      );
+      expect(w, contains("> '/h h/search.pid'"));
+      expect(w, contains("mv -f '/h h/search.exit.tmp' '/h h/search.exit'"));
+      // The wrapper outlives a closed window or Ctrl-C long enough to record
+      // how the script ended.
+      expect(w, contains("trap ':' HUP INT TERM"));
+      expect(w.trimRight(), endsWith(r'finish $?'));
+    });
+  });
 }

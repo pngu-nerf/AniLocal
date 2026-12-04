@@ -138,7 +138,7 @@ class _FetchReportDialogState extends State<_FetchReportDialog> {
                 ),
               for (final run in report.runs) ...[
                 Text(
-                  '${run.seriesTitle} · Episode ${run.episode}',
+                  run.label,
                   style: const TextStyle(
                     color: Xp.text,
                     fontSize: Xp.fontSizeBody,

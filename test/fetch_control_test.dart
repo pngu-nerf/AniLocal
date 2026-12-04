@@ -179,4 +179,91 @@ void main() {
     await control.start(request(), seriesTitle: 'Show');
     expect(control.arrivedUnscanned.value, isEmpty);
   });
+
+  group('search mode', () {
+    const search = FetchRequest.search(
+      destination: '/d',
+      scriptPath: '/s.sh',
+      scriptHome: '/h',
+    );
+
+    test('idle → searching → idle; the report is one run with no show, and '
+        'nothing is marked arrived-unscanned', () async {
+      final runner = FakeFetchRunner()
+        ..gate = Completer<void>()
+        ..outcome = FetchOutcome(
+          startedAt: DateTime(2026),
+          duration: Duration.zero,
+          exitCode: 0,
+          arrived: const [
+            ArrivedFile(path: '/d/New Show/01.mkv', size: 1, isVideo: true),
+          ],
+        );
+      final control = FetchControl(
+        runner: runner,
+        scanning: ValueNotifier(false),
+      );
+      final run = control.startSearch(search);
+      await Future<void>.delayed(Duration.zero);
+      expect(control.state.value, isA<FetchSearching>());
+      expect(control.searching, isTrue);
+      expect(control.fetching.value, isTrue, reason: 'Scan waits on it too');
+      expect(control.cancelSearch, isNotNull);
+      expect(runner.requests.single.isSearch, isTrue);
+
+      runner.gate!.complete();
+      await run;
+      expect(control.state.value, const FetchIdle());
+      expect(control.searching, isFalse);
+      expect(control.cancelSearch, isNull);
+      final result = control.lastRun.value!.runs.single;
+      expect(result.label, 'Script search');
+      expect(result.seriesId, isNull);
+      expect(result.outcome.arrived, hasLength(1));
+      expect(control.arrivedUnscanned.value, isEmpty);
+    });
+
+    test(
+      'Cancel: the state says cancelling at once and the tab is spent',
+      () async {
+        final runner = FakeFetchRunner()..gate = Completer<void>();
+        final control = FetchControl(
+          runner: runner,
+          scanning: ValueNotifier(false),
+        );
+        final run = control.startSearch(search);
+        await Future<void>.delayed(Duration.zero);
+        control.cancel();
+        expect((control.state.value as FetchSearching).cancelling, isTrue);
+        expect(control.cancelSearch, isNull);
+        expect((await run).cancelled, isTrue);
+      },
+    );
+
+    test(
+      'one script at a time, in both directions; never during a scan',
+      () async {
+        final runner = FakeFetchRunner()..gate = Completer<void>();
+        final scanning = ValueNotifier(false);
+        final control = FetchControl(runner: runner, scanning: scanning);
+        final run = control.startSearch(search);
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          () => control.start(request(), seriesTitle: 'Show'),
+          throwsA(isA<FetchAlreadyRunning>()),
+        );
+        expect(
+          () => control.startSearch(search),
+          throwsA(isA<FetchAlreadyRunning>()),
+        );
+        runner.gate!.complete();
+        await run;
+        scanning.value = true;
+        expect(
+          () => control.startSearch(search),
+          throwsA(isA<FetchBlockedByScan>()),
+        );
+      },
+    );
+  });
 }

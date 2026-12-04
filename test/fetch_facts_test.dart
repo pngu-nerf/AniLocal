@@ -33,6 +33,7 @@ void main() {
   test('the JSON carries every fact, non-ASCII included', () {
     final json = fetchFactsJson(request);
     expect(json['api'], kFetchApiVersion);
+    expect(json['mode'], 'episode');
     expect(json['episode'], 4);
     expect(json['dryRun'], isFalse);
     final show = json['show'] as Map;
@@ -56,6 +57,7 @@ void main() {
   test('the environment mirrors only ASCII scalars', () {
     final env = fetchEnvironment(request);
     expect(env['ANILOCAL_FETCH_API'], '1');
+    expect(env['ANILOCAL_MODE'], 'episode');
     expect(env['ANILOCAL_EPISODE'], '4');
     expect(env['ANILOCAL_ID_ANILIST'], '101921');
     expect(env['ANILOCAL_ID_MAL'], '37999');
@@ -100,5 +102,29 @@ void main() {
     );
     expect(fetchEnvironment(r)['ANILOCAL_DRY_RUN'], '1');
     expect(fetchFactsJson(r)['dryRun'], isTrue);
+  });
+
+  test('search mode: no show and no episode, the same keys', () {
+    const search = FetchRequest.search(
+      destination: '/Volumes/Local/anime',
+      scriptPath: '/Users/me/fetch.sh',
+      scriptHome: '/Users/me/scripts/ab12',
+    );
+    final json = fetchFactsJson(search);
+    expect(json['mode'], 'search');
+    expect(json.containsKey('show'), isTrue);
+    expect(json['show'], isNull);
+    expect(json.containsKey('episode'), isTrue);
+    expect(json['episode'], isNull);
+    expect(json['showDirectory'], isNull);
+    expect(json['filesPresent'], isEmpty);
+    expect(json['destination'], '/Volumes/Local/anime');
+    expect(json['dryRun'], isFalse);
+
+    final env = fetchEnvironment(search);
+    expect(env['ANILOCAL_MODE'], 'search');
+    expect(env.containsKey('ANILOCAL_EPISODE'), isFalse);
+    expect(env.keys.where((k) => k.startsWith('ANILOCAL_ID_')), isEmpty);
+    expect(env['HOME'], '/Users/me/scripts/ab12');
   });
 }

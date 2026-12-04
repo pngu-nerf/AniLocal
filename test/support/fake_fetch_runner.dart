@@ -12,7 +12,14 @@ import 'package:anilocal/domain/models/fetch_request.dart';
 /// be held open with [gate] so a test can observe the running state, Cancel
 /// and the quit hook.
 class FakeFetchRunner implements FetchRunner {
-  FakeFetchRunner({this.manifests = const {}, this.home = '/tmp/scripts'});
+  FakeFetchRunner({
+    this.manifests = const {},
+    this.home = '/tmp/scripts',
+    this.supportsSearch = true,
+  });
+
+  @override
+  final bool supportsSearch;
 
   /// What `inspectScript` returns per path; a path not here throws like a
   /// missing file would.

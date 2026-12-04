@@ -77,6 +77,27 @@ class FetchRunning extends FetchState {
   ];
 }
 
+/// The script is running in SEARCH mode: in a terminal window, for no
+/// particular show. There is no progress and no status — its output is in
+/// the terminal, not the app — so this state says only that it is running
+/// and whether Cancel was pressed.
+class FetchSearching extends FetchState {
+  const FetchSearching({required this.startedAt, this.cancelling = false});
+
+  final DateTime startedAt;
+
+  /// See [FetchRunning.cancelling].
+  final bool cancelling;
+
+  FetchSearching copyWith({bool? cancelling}) => FetchSearching(
+    startedAt: startedAt,
+    cancelling: cancelling ?? this.cancelling,
+  );
+
+  @override
+  List<Object?> get props => [startedAt, cancelling];
+}
+
 /// A fetch was asked for while a scan or refresh runs. One library operation
 /// at a time, by decision: the scan's rescan and the fetch's arrival diff
 /// would otherwise race over the same folder.

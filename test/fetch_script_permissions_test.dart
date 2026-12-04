@@ -57,6 +57,33 @@ set -e
     });
   });
 
+  group('parseScriptSearchMode', () {
+    test('declared in the header, beside the permissions', () {
+      const text =
+          '#!/bin/sh\n# anilocal: read /nas\n# anilocal: mode search\nexit 0\n';
+      expect(parseScriptSearchMode(text), isTrue);
+      expect(parseScriptPermissions(text), hasLength(1));
+    });
+
+    test('not declared; another mode word; below the first code line', () {
+      expect(parseScriptSearchMode('#!/bin/sh\nexit 0\n'), isFalse);
+      expect(
+        parseScriptSearchMode('#!/bin/sh\n# anilocal: mode batch\n'),
+        isFalse,
+      );
+      expect(
+        parseScriptSearchMode('#!/bin/sh\nexit 0\n# anilocal: mode search\n'),
+        isFalse,
+      );
+    });
+
+    test('only the first lines are read', () {
+      final late =
+          '${'# comment\n' * kScriptHeaderMaxLines}# anilocal: mode search\n';
+      expect(parseScriptSearchMode(late), isFalse);
+    });
+  });
+
   group('defaultAllowList', () {
     test('destination and script home rw, other folders and ~/.ssh read', () {
       final rules = defaultAllowList(

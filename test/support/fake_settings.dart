@@ -96,7 +96,11 @@ class FakeSettings implements SettingsRepository {
   @override
   Future<FetchSettings> loadFetchSettings() async => FetchSettings.defaults;
   @override
-  Future<void> setFetchScript(String? path, {String? approvedHash}) async {}
+  Future<void> setFetchScript(
+    String? path, {
+    String? approvedHash,
+    bool searchMode = false,
+  }) async {}
   @override
   Future<void> setFetchDestination(String? path) async {}
   @override

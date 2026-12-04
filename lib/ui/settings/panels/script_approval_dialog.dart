@@ -46,7 +46,7 @@ Future<bool> showScriptApproval(
             ),
           ),
           const SizedBox(height: 4),
-          if (manifest.permissions.isEmpty)
+          if (manifest.permissions.isEmpty && !manifest.searchMode)
             const Text(
               'Nothing beyond the folders listed in Settings › Scripts.',
               style: TextStyle(color: Xp.textDim, fontSize: Xp.fontSizeBody),
@@ -61,6 +61,12 @@ Future<bool> showScriptApproval(
                   fontSize: Xp.fontSizeBody,
                 ),
               ),
+          if (manifest.searchMode)
+            const Text(
+              '•  Search mode: the header gets a Script tab that runs it in '
+              'a terminal window, where it can ask you what to find.',
+              style: TextStyle(color: Xp.text, fontSize: Xp.fontSizeBody),
+            ),
           const SizedBox(height: Xp.spaceM),
           Text(
             manifest.path,

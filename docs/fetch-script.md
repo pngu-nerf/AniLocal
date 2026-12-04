@@ -24,7 +24,8 @@ This page is the whole of what your script is told and what AniLocal expects bac
   home. Keep your own logs and state there too. **Reset library cache** sets this folder
   aside with the rest.
 - One episode per run. A "fetch the whole season" is AniLocal calling your script once
-  per episode, rescanning between runs.
+  per episode, rescanning between runs. The one exception is **search mode** (below),
+  which your script must opt into.
 
 ## What your script receives
 
@@ -36,6 +37,7 @@ plain ASCII (titles, paths):
 ```json
 {
   "api": 1,
+  "mode": "episode",
   "dryRun": false,
   "episode": 4,
   "show": {
@@ -51,6 +53,8 @@ plain ASCII (titles, paths):
 }
 ```
 
+- `mode` is `"episode"` for everything on this page except search mode, where it is
+  `"search"` and `show` and `episode` are null.
 - `episode` is the AniList-numbered position within this show (season), not an absolute
   number across seasons. AniLocal does not know absolute offsets; your script does the
   mapping if your source needs it.
@@ -70,7 +74,8 @@ the process.
 | Variable | Value |
 |---|---|
 | `ANILOCAL_FETCH_API` | `1` |
-| `ANILOCAL_EPISODE` | the episode position |
+| `ANILOCAL_MODE` | `episode`, or `search` in search mode |
+| `ANILOCAL_EPISODE` | the episode position (absent in search mode) |
 | `ANILOCAL_EPISODE_COUNT` | the show's episode count, when known |
 | `ANILOCAL_ID_ANILIST` / `_MAL` / `_KITSU` / `_ANIDB` | each id, when known |
 | `ANILOCAL_DRY_RUN` | `1` or `0` |
@@ -109,6 +114,50 @@ Cancel sends `SIGTERM`, then `SIGKILL` five seconds later. Trap `TERM` to clean 
 partial file. Your script's own children (`scp`, `rsync`) are not signalled by
 AniLocal — `exec` the transfer, or forward the signal in your trap.
 
+## Search mode: a show you have none of
+
+Everything above starts from a show already in your library. For one that is not there
+yet, your script can offer **search mode**: the header gets a **Script** tab (left of
+Scan), and pressing it runs your script in a terminal window, where it can ask you what
+you want and fetch as many files as that takes.
+
+Opt in with one header line, read with the declarations below and shown at approval:
+
+```sh
+#!/bin/sh
+# anilocal: mode search
+```
+
+Without that line the tab is absent and your script is never run this way — a script
+written for the per-episode contract would not expect what follows.
+
+What is different in a search-mode run:
+
+- **`facts.json`** has `"mode": "search"`, `"show": null`, `"episode": null`,
+  `"showDirectory": null` and an empty `filesPresent`. `destination` and `scriptHome`
+  are as always. Branch on `mode` first.
+- **Environment:** `ANILOCAL_MODE=search`; no `ANILOCAL_EPISODE`, no ids. The rest of
+  the environment is your terminal's login environment, not AniLocal's — so your usual
+  `PATH` applies.
+- **A terminal, and a keyboard.** Standard input, output and error are the terminal
+  window. Read from the keyboard; print whatever you like. The `anilocal:` status lines
+  are not read in this mode (your output is on screen already) and nothing you print is
+  kept for the report.
+- **Any number of files.** Write each one completely, then rename it into place, as
+  always. Name the folder after the show and give each file its title and episode
+  (`<Title> - NN.mkv`): AniLocal identifies what arrived by name, at the next scan.
+- **The fence still applies**, exactly as for a silent run. In particular a fenced
+  script cannot open a browser or any other app. If the user has to visit a page,
+  **print the URL** — it is clickable in the terminal.
+- **Ending.** Exit 0 when done. Closing the window, or Ctrl-C, ends the run; so does the
+  tab, which reads **Cancel** while the terminal is open (`SIGTERM` to your script and
+  its children, `SIGKILL` five seconds later). Then AniLocal lists what arrived and
+  offers a scan, as after any fetch.
+
+AniLocal opens the window by handing a small wrapper file (`search.command`, in your
+script's home) to whichever app opens `.command` files — Terminal, unless you chose
+another in Finder (Get Info › Open with › Change All). macOS only for now.
+
 ## Declaring what you need (shown at approval)
 
 The fence (below) lets your script see only the folders listed in Settings › Scripts.
@@ -121,8 +170,9 @@ approval the way an app shows the permissions it requests:
 # anilocal: write /Users/me/Movies/incoming
 ```
 
-Only the first 60 lines are read, only `# anilocal: read <path>` and
-`# anilocal: write <path>`, and reading stops at the first line that is code. These are
+Only the first 60 lines are read, only `# anilocal: read <path>`,
+`# anilocal: write <path>` and `# anilocal: mode search`, and reading stops at the first
+line that is code. These are
 requests: the fence enforces the list the user approved, whatever the script says.
 
 ## The fence: what it is and is not

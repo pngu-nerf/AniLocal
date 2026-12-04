@@ -251,11 +251,11 @@ void main() {
     });
 
     test('the reset whitelist names every preference key, once', () {
-      // Twenty-one live keys plus the retired fraction row. A new `_…Key` in
+      // Twenty-two live keys plus the retired fraction row. A new `_…Key` in
       // the repository is a new line in the list AND a bump here — the count
       // is what makes forgetting the list a failing test instead of a key
       // that quietly survives every reset.
-      expect(DriftSettingsRepository.preferenceKeys, hasLength(22));
+      expect(DriftSettingsRepository.preferenceKeys, hasLength(23));
       expect(
         DriftSettingsRepository.preferenceKeys.toSet(),
         hasLength(DriftSettingsRepository.preferenceKeys.length),
@@ -285,6 +285,26 @@ void main() {
         await settings.setFetchMuteNonVideo(true);
         f = await settings.loadFetchSettings();
         expect(f.isReady, isTrue);
+        expect(f.searchMode, isFalse);
+        expect(f.isSearchReady, isFalse, reason: 'the script did not say so');
+        // The declaration is recorded WITH the pin, and only with one.
+        await settings.setFetchScript(
+          '/Users/me/fetch.sh',
+          approvedHash: 'ab12',
+          searchMode: true,
+        );
+        expect((await settings.loadFetchSettings()).isSearchReady, isTrue);
+        await settings.setFetchScript('/Users/me/fetch.sh', searchMode: true);
+        expect(
+          (await settings.loadFetchSettings()).searchMode,
+          isFalse,
+          reason: 'unapproved text declares nothing',
+        );
+        await settings.setFetchScript(
+          '/Users/me/fetch.sh',
+          approvedHash: 'ab12',
+        );
+        f = await settings.loadFetchSettings();
         expect(f.allowList, hasLength(2));
         expect(f.allowList.last.write, isFalse);
         expect(f.fenceEnabled, isFalse);
