@@ -8,6 +8,7 @@ Which document to read, by question.
 | How does feature X work, and why is it shaped that way? | [`feature-log.md`](feature-log.md) — one paragraph per shipped feature, with the measurements |
 | What are the rules for every change? | [`../CLAUDE.md`](../CLAUDE.md) |
 | What was built when, and what is next? | [`../ROADMAP.md`](../ROADMAP.md), [`../CHANGELOG.md`](../CHANGELOG.md) |
+| Shared libraries, profiles and other clients (phones): the proposal and its holes — NOT scheduled | [`shared-library-plan.md`](shared-library-plan.md) |
 | Metadata and skip sources: what shipped, what is parked, how to un-park | [`multi-source-plan.md`](multi-source-plan.md) |
 | Registering a MyAnimeList client ID (the parked source) | [`myanimelist-registration.md`](myanimelist-registration.md) |
 | Changing the player: what to verify by hand | [`player-regression-checklist.md`](player-regression-checklist.md) |
