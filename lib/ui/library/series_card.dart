@@ -358,7 +358,11 @@ class _SeriesCardState extends State<SeriesCard> {
                             ),
                             child: ActionStrip(
                               action: action,
-                              onTap: action.verb == ActionVerb.fetching
+                              // Fetching: the same strip cancels, until
+                              // it has been pressed (then it is spent).
+                              onTap:
+                                  action.verb == ActionVerb.fetching &&
+                                      action.cancelling
                                   ? null
                                   : () async {
                                       await widget.onAction(action, series);
@@ -431,7 +435,8 @@ class _SeriesCardState extends State<SeriesCard> {
 /// It takes DATA, not a child: a verb, a number, a callback. Whatever fills
 /// it conforms to the strip's rules by construction — one line, one tap, the
 /// same bevel — so a new verb cannot drift the card. A null [onTap] renders
-/// the strip inert (the "fetching" state).
+/// the strip inert (a fetch being cancelled). While a fetch RUNS the strip
+/// is its Cancel: it wears the stop icon, and says so under the pointer.
 class ActionStrip extends StatelessWidget {
   const ActionStrip({super.key, required this.action, required this.onTap});
 
@@ -450,15 +455,16 @@ class ActionStrip extends StatelessWidget {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              EpisodeActionLabel.icon(action.verb),
-              size: 14,
-              color: Xp.text,
-            ),
+            Icon(EpisodeActionLabel.iconFor(action), size: 14, color: Xp.text),
             const SizedBox(width: Xp.spaceXs),
             Flexible(
               child: Text(
-                EpisodeActionLabel.short(action),
+                action.verb == ActionVerb.fetching &&
+                        !action.cancelling &&
+                        onTap != null &&
+                        (s.hovered || s.focused)
+                    ? EpisodeActionLabel.cancelHint
+                    : EpisodeActionLabel.short(action),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,

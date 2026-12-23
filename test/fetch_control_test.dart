@@ -208,14 +208,14 @@ void main() {
       expect(control.state.value, isA<FetchSearching>());
       expect(control.searching, isTrue);
       expect(control.fetching.value, isTrue, reason: 'Scan waits on it too');
-      expect(control.cancelSearch, isNotNull);
+      expect(control.cancelPressed, isNotNull);
       expect(runner.requests.single.isSearch, isTrue);
 
       runner.gate!.complete();
       await run;
       expect(control.state.value, const FetchIdle());
       expect(control.searching, isFalse);
-      expect(control.cancelSearch, isNull);
+      expect(control.cancelPressed, isNull);
       final result = control.lastRun.value!.runs.single;
       expect(result.label, 'Script search');
       expect(result.seriesId, isNull);
@@ -235,10 +235,38 @@ void main() {
         await Future<void>.delayed(Duration.zero);
         control.cancel();
         expect((control.state.value as FetchSearching).cancelling, isTrue);
-        expect(control.cancelSearch, isNull);
+        expect(control.cancelPressed, isNull);
         expect((await run).cancelled, isTrue);
       },
     );
+
+    test('a button press cancels any running fetch, but not as the tail of '
+        'the double-click that started it', () async {
+      var now = DateTime(2026);
+      final runner = FakeFetchRunner()..gate = Completer<void>();
+      final control = FetchControl(
+        runner: runner,
+        scanning: ValueNotifier(false),
+        clock: () => now,
+      );
+      expect(control.cancelPressed, isNull, reason: 'nothing to cancel');
+      final run = control.start(request(), seriesTitle: 'Show');
+      await Future<void>.delayed(Duration.zero);
+
+      now = now.add(const Duration(milliseconds: 200));
+      control.cancelPressed!();
+      expect(
+        (control.state.value as FetchRunning).cancelling,
+        isFalse,
+        reason: 'the second press of a double-click',
+      );
+
+      now = now.add(FetchControl.doubleClickGuard);
+      control.cancelPressed!();
+      expect((control.state.value as FetchRunning).cancelling, isTrue);
+      expect(control.cancelPressed, isNull, reason: 'spent');
+      expect((await run).cancelled, isTrue);
+    });
 
     test(
       'one script at a time, in both directions; never during a scan',

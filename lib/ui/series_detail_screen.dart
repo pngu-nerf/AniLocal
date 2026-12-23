@@ -745,8 +745,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
       progress: _services.scan.progress.value,
       onStopScan: _services.scanning.value ? _services.scan.stop : null,
       onSearch: _services.fetch.searchReady.value ? _search : null,
-      searching: _services.fetch.searching,
-      onCancelSearch: _services.fetch.cancelSearch,
+      onCancelFetch: _services.fetch.cancelPressed,
     ),
   );
 
@@ -1038,30 +1037,26 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen>
             children: [
               if (_action case final action?) ...[
                 XpButton(
-                  icon: EpisodeActionLabel.icon(action.verb),
+                  icon: EpisodeActionLabel.iconFor(action),
                   label: EpisodeActionLabel.long(action),
+                  tooltip:
+                      action.verb == ActionVerb.fetching && !action.cancelling
+                      ? EpisodeActionLabel.cancelHint
+                      : null,
                   onPressed: switch (action.verb) {
                     ActionVerb.resume || ActionVerb.next
                         when action.target != null =>
                       () => _play(action.target!),
                     ActionVerb.fetch => () => unawaited(_fetch(action.episode)),
                     ActionVerb.scan => () => unawaited(_scan()),
+                    // The button that started the fetch stops it — the
+                    // same press as the card's strip and the header's
+                    // Cancel tab. Null (spent) once pressed: the runner
+                    // takes a moment to see the script die.
+                    ActionVerb.fetching => _services.fetch.cancelPressed,
                     _ => null,
                   },
                 ),
-                // A fetch for THIS show is running: the one place to stop
-                // it. Once pressed it is spent — the runner takes a moment
-                // to see the script die and list the destination.
-                if (action.verb == ActionVerb.fetching) ...[
-                  const SizedBox(width: Xp.spaceS),
-                  XpButton(
-                    icon: Icons.stop,
-                    label: action.cancelling ? 'Cancelling…' : 'Cancel',
-                    onPressed: action.cancelling
-                        ? null
-                        : _services.fetch.cancel,
-                  ),
-                ],
               ],
               // The page is Fetch's permanent home: beside Continue/Next, or
               // alone when there is no block, the next missing episode.

@@ -40,8 +40,19 @@ abstract final class EpisodeActionLabel {
     ActionVerb.fetch => 'Fetch: ${_ep(a)}',
     ActionVerb.scan => 'Scan for the new files',
     ActionVerb.fetching when a.cancelling => 'Cancelling ${_ep(a)}',
-    ActionVerb.fetching => 'Fetching ${_ep(a)}',
+    ActionVerb.fetching => 'Fetching ${_ep(a)}. Press to cancel',
   };
+
+  /// What a press on the FETCHING button does, for its tooltip and the
+  /// card strip's hover label: the button that started the fetch stops it.
+  static const String cancelHint = 'Cancel';
+
+  /// The icon for [a] as it stands: a running fetch wears STOP (a press
+  /// cancels it), and the hourglass once Cancel has been pressed.
+  static IconData iconFor(EpisodeAction a) =>
+      a.verb == ActionVerb.fetching && !a.cancelling
+      ? Icons.stop_circle_outlined
+      : icon(a.verb);
 
   static IconData icon(ActionVerb verb) => switch (verb) {
     ActionVerb.resume || ActionVerb.next => Icons.play_arrow,

@@ -27,6 +27,7 @@ class FetchRequest extends Equatable {
     this.dryRun = false,
     this.fenceRules = const [],
     this.fenceEnabled = true,
+    this.terminal = false,
   });
 
   const FetchRequest.search({
@@ -39,10 +40,21 @@ class FetchRequest extends Equatable {
        episode = null,
        showDirectory = null,
        filesPresent = const [],
-       dryRun = false;
+       dryRun = false,
+       terminal = true;
 
   /// True for a search-mode run: no show, no episode, a terminal.
   bool get isSearch => series == null;
+
+  /// Run in a terminal window the user can type into, rather than silently
+  /// with pipes: always for a search, and for an episode run when the
+  /// script's header asked (`# anilocal: terminal`).
+  final bool terminal;
+
+  /// Where a script run in a terminal may leave its closing words for the
+  /// report — its output is the terminal's, so this file is the only way
+  /// back. Null for a silent run, whose stdout the app already reads.
+  String? get reportFile => terminal ? '$scriptHome/terminal-report.txt' : null;
 
   /// The approved script to run.
   final String scriptPath;
@@ -91,5 +103,6 @@ class FetchRequest extends Equatable {
     dryRun,
     fenceRules,
     fenceEnabled,
+    terminal,
   ];
 }

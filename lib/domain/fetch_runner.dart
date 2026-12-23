@@ -20,7 +20,7 @@ abstract interface class FetchRunner {
 
   /// Whether this platform can run a script in SEARCH mode — in a terminal
   /// window the user types into. False and the header's Script tab is absent.
-  bool get supportsSearch;
+  bool get supportsTerminal;
 
   /// Run the script once, for one episode. Protocol lines reach [onEvent] as
   /// they arrive; everything else is bounded into the outcome's tails. A

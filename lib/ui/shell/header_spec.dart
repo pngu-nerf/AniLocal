@@ -43,7 +43,9 @@ String scanningTitle(SyncProgress? progress) {
 }
 
 /// The readout line while a Fetch script runs — the twin of [scanningTitle]:
-/// which episode, and the script's own status word when it gave one.
+/// which episode, then the script's PERCENTAGE when it reported one (the
+/// number every other Fetch surface shows), else its status word. Not both:
+/// the line must fit the screen without scrolling.
 String fetchingTitle(FetchState state) {
   if (state is FetchSearching) {
     return state.cancelling ? 'Cancelling search…' : 'Script search · Terminal';
@@ -57,8 +59,8 @@ String fetchingTitle(FetchState state) {
         : 'Cancelling Ep ${state.episode}…';
   }
   final head = state.dryRun ? 'Test run' : 'Fetching Ep ${state.episode}';
-  if (status != null) return '$head · $status';
   if (progress != null) return '$head · $progress%';
+  if (status != null) return '$head · $status';
   return '$head…';
 }
 
@@ -111,8 +113,7 @@ class AppActions extends HeaderActions {
     this.canScan = true,
     this.fetching = false,
     this.onSearch,
-    this.searching = false,
-    this.onCancelSearch,
+    this.onCancelFetch,
   });
 
   final bool scanning;
@@ -123,12 +124,11 @@ class AppActions extends HeaderActions {
   /// platform with no terminal to open. An action fails absent.
   final Future<void> Function()? onSearch;
 
-  /// A search-mode run is live: the tab is its Cancel.
-  final bool searching;
-
-  /// Cancels the live search; null once Cancel has been pressed (the tab
-  /// then reads "Cancelling" and is spent).
-  final VoidCallback? onCancelSearch;
+  /// Cancels the running fetch — an episode, a Test run or a search alike:
+  /// while [fetching] the header carries a Cancel tab on every page. Null
+  /// once Cancel has been pressed (the tab then reads "Cancelling" and is
+  /// spent).
+  final VoidCallback? onCancelFetch;
 
   /// True while a Fetch script runs: the spinner shows, and Scan is disabled
   /// with the fetch's own wait sentence (one library operation at a time).
@@ -161,9 +161,8 @@ class AppActions extends HeaderActions {
     onStopScan,
     canScan,
     fetching,
-    searching,
     onSearch,
-    onCancelSearch,
+    onCancelFetch,
     // Callbacks are stable method tear-offs on the page's State, so they
     // participate in equality without defeating it.
     onScan,

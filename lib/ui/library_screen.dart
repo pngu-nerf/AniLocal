@@ -352,7 +352,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
         // `FetchControl.searchReady`). Not tied to the placeholders feature:
         // a search is for a show the library has none of.
         _services.fetch.searchReady.value =
-            (_services.fetch.runner?.supportsSearch ?? false) &&
+            (_services.fetch.runner?.supportsTerminal ?? false) &&
             fetchSettings.isSearchReady &&
             folders.any((f) => f.path == fetchSettings.destination);
         _snapshot = snapshot;
@@ -457,7 +457,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
 
   /// A card's strip was pressed: dispatch on the verb. Continue and Next play
   /// the episode in hand; Fetch runs the user's script for the missing one;
-  /// Scan reads what arrived; Fetching is inert.
+  /// Scan reads what arrived; Fetching cancels the fetch it shows.
   Future<void> _onCardAction(EpisodeAction action, Series series) async {
     switch (action.verb) {
       case ActionVerb.resume:
@@ -475,7 +475,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
       case ActionVerb.scan:
         await _scan();
       case ActionVerb.fetching:
-        break;
+        _services.fetch.cancelPressed?.call();
     }
   }
 
@@ -838,8 +838,7 @@ class _LibraryScreenState extends State<LibraryScreen> with HeaderPublisher {
       progress: _services.scan.progress.value,
       onStopScan: _services.scanning.value ? _services.scan.stop : null,
       onSearch: _services.fetch.searchReady.value ? _search : null,
-      searching: _services.fetch.searching,
-      onCancelSearch: _services.fetch.cancelSearch,
+      onCancelFetch: _services.fetch.cancelPressed,
       // Unknown until the first snapshot lands: an action fails ABSENT only
       // when its precondition is KNOWN to be gone.
       canScan: _series == null || _folderCount > 0,

@@ -321,6 +321,21 @@ void main() {
       },
     );
 
+    test('a Test run borrowing this show id is nobody\'s episode', () {
+      final a = _act(
+        [_ep(1, watched: true)],
+        furthest: 1,
+        fetchReady: true,
+        state: FetchRunning(
+          seriesId: 7,
+          episode: 2,
+          startedAt: DateTime(2026),
+          dryRun: true,
+        ),
+      );
+      expect(a?.verb, ActionVerb.fetch, reason: 'no card claims a Test run');
+    });
+
     test('a fetch running for ANOTHER show -> this one still offers Fetch', () {
       final a = _act(
         [_ep(1, watched: true)],

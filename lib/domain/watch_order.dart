@@ -123,9 +123,10 @@ int? nextMissingEpisode({
 ///     (never past the highest owned episode when the count is unknown; never
 ///     a hidden position; NO airing gate — sources can be wrong, so a viewer
 ///     who has the file is never blocked): [ActionVerb.fetching] while a fetch
-///     for exactly this episode runs › [ActionVerb.scan] when files for it
-///     arrived unscanned › [ActionVerb.fetch] when a script is ready and the
-///     show is a real, identified one › otherwise nothing.
+///     for exactly this episode runs (a press on it cancels) ›
+///     [ActionVerb.scan] when files for it arrived unscanned ›
+///     [ActionVerb.fetch] when a script is ready and the show is a real,
+///     identified one › otherwise nothing.
 EpisodeAction? episodeActionFor({
   required Series series,
   required int? furthestWatched,
@@ -189,9 +190,12 @@ EpisodeAction? episodeActionFor({
   }
   if (slot == null || slot.status != EpisodeStatus.missing) return null;
 
+  // A Test run borrows a show id (it has to name one in the facts): it is
+  // nobody's episode, so no card claims it — or could cancel it.
   if (fetchState case FetchRunning(
     :final progress,
     :final cancelling,
+    dryRun: false,
   ) when fetchState.isFor(series.seriesId, n)) {
     return EpisodeAction(
       verb: ActionVerb.fetching,

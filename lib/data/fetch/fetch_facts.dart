@@ -41,6 +41,7 @@ Map<String, Object?> fetchFactsJson(FetchRequest r) {
     'showDirectory': r.showDirectory,
     'filesPresent': r.filesPresent,
     'scriptHome': r.scriptHome,
+    'reportFile': r.reportFile,
   };
 }
 
@@ -70,6 +71,8 @@ Map<String, String> fetchEnvironment(FetchRequest r) {
   if (isAscii(r.scriptHome)) {
     env['HOME'] = r.scriptHome;
     env['TMPDIR'] = r.scriptHome;
+    final report = r.reportFile;
+    if (report != null) env['ANILOCAL_REPORT_FILE'] = report;
   }
   return env;
 }

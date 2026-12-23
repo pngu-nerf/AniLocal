@@ -363,16 +363,16 @@ sleep 30
     });
 
     test('offered on macOS only', () async {
-      expect(terminal.supportsSearch, isTrue);
+      expect(terminal.supportsTerminal, isTrue);
       final linux = ProcessFetchRunner(
         fence: const NoFence(),
         scriptsRoot: () async => scripts,
         operatingSystem: 'linux',
       );
-      expect(linux.supportsSearch, isFalse);
+      expect(linux.supportsTerminal, isFalse);
       final s = await script('exit 0');
       final out = await linux.run(search(s), onEvent: (_) {});
-      expect(out.failure, ProcessFetchRunner.failureSearchUnsupported);
+      expect(out.failure, ProcessFetchRunner.failureTerminalUnsupported);
     });
 
     test('inspectScript reads the declaration', () async {
@@ -415,6 +415,112 @@ exit 3
       expect(AppLog.dump(), contains('Fetch: search exit 3'));
     });
 
+    test('the report file is the way back: its lines are the report\'s '
+        'output, protocol lines are parsed, a stale one is not read', () async {
+      final home = Directory('${scripts.path}/home')..createSync();
+      File('${home.path}/terminal-report.txt').writeAsStringSync('stale\n');
+      final s = await script('''
+[ -e "\$ANILOCAL_REPORT_FILE" ] && exit 9
+{
+  echo "Fetched 2 episodes of New Show."
+  echo "anilocal: file ${dest.path}/New Show/01.mkv"
+  echo "Episode 3 is not out yet."
+} > "\$ANILOCAL_REPORT_FILE"
+exit 0
+''');
+      final events = <FetchEvent>[];
+      final out = await terminal
+          .run(search(s), onEvent: events.add)
+          .timeout(const Duration(seconds: 15));
+      expect(out.exitCode, 0, reason: 'the stale report was removed first');
+      expect(out.stdoutTail, [
+        'Fetched 2 episodes of New Show.',
+        'Episode 3 is not out yet.',
+      ]);
+      expect(out.claimedFiles, ['${dest.path}/New Show/01.mkv']);
+      expect(events.single, isA<FetchFileEvent>());
+      expect(out.tailsPartial, isFalse);
+      expect(AppLog.dump(), isNot(contains('New Show')));
+    });
+
+    test('a long report keeps its END; no report is nothing said', () async {
+      final s = await script('''
+i=0
+while [ \$i -lt 200 ]; do echo "line \$i" >> "\$ANILOCAL_REPORT_FILE"; i=\$((i+1)); done
+exit 0
+''');
+      final out = await terminal
+          .run(search(s), onEvent: (_) {})
+          .timeout(const Duration(seconds: 15));
+      expect(out.stdoutTail, hasLength(kFetchTailLines));
+      expect(out.stdoutTail.last, 'line 199');
+      expect(out.tailsPartial, isTrue);
+
+      final quiet = await script('exit 0');
+      final none = await terminal
+          .run(search(quiet), onEvent: (_) {})
+          .timeout(const Duration(seconds: 15));
+      expect(none.stdoutTail, isEmpty);
+      expect(none.tailsPartial, isFalse);
+    });
+
+    test(
+      'an EPISODE run that asked for a terminal takes the same road: the '
+      'ordinary facts, its exit code, its arrival, its closing words',
+      () async {
+        final s = await script('''
+cp "\$1" "\$HOME/seen.json"
+echo "\$ANILOCAL_MODE:\$ANILOCAL_EPISODE:\$ANILOCAL_DRY_RUN" > "\$HOME/env"
+echo x > "${dest.path}/Dragon Ball - 04.mkv"
+echo "Fetched episode 4." > "\$ANILOCAL_REPORT_FILE"
+exit 0
+''');
+        final episode = FetchRequest(
+          series: const Series(
+            seriesId: 7,
+            titles: Titles(romaji: 'Dragon Ball'),
+          ),
+          episode: 4,
+          destination: dest.path,
+          scriptPath: s,
+          scriptHome: '${scripts.path}/home',
+          fenceEnabled: false,
+          terminal: true,
+        );
+        final out = await terminal
+            .run(episode, onEvent: (_) {})
+            .timeout(const Duration(seconds: 15));
+        expect(out.succeeded, isTrue);
+        expect(out.arrived.single.path, endsWith('/Dragon Ball - 04.mkv'));
+        expect(out.stdoutTail, ['Fetched episode 4.']);
+        final home = '${scripts.path}/home';
+        final facts = File('$home/seen.json').readAsStringSync();
+        expect(facts, contains('"mode": "episode"'));
+        expect(facts, contains('"romaji": "Dragon Ball"'));
+        expect(File('$home/env').readAsStringSync().trim(), 'episode:4:0');
+        expect(AppLog.dump(), contains('Fetch: terminal exit 0'));
+      },
+    );
+
+    test(
+      'a request that did not ask stays silent: no wrapper, no terminal',
+      () async {
+        var opened = 0;
+        final counting = withOpener((_) async {
+          opened++;
+          return true;
+        });
+        final s = await script('echo hello; exit 0');
+        final out = await counting.run(request(s), onEvent: (_) {});
+        expect(out.stdoutTail, ['hello']);
+        expect(opened, 0);
+        expect(
+          File('${scripts.path}/home/terminal.command').existsSync(),
+          isFalse,
+        );
+      },
+    );
+
     test('Cancel reaches the script, which gets to clean up', () async {
       final marker = '${root.path}/cleaned';
       final s = await script('''
@@ -430,7 +536,7 @@ wait \$CHILD
         cancellation: cancel,
       );
       // Once the wrapper has announced itself the script is about to start.
-      final pid = File('${scripts.path}/home/search.pid');
+      final pid = File('${scripts.path}/home/terminal.pid');
       while (!pid.existsSync()) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
@@ -448,7 +554,7 @@ wait \$CHILD
       // Short, because killing the wrapper orphans it: it ends by itself.
       final s = await script('sleep 3');
       final run = terminal.run(search(s), onEvent: (_) {});
-      final pidFile = File('${scripts.path}/home/search.pid');
+      final pidFile = File('${scripts.path}/home/terminal.pid');
       while (!pidFile.existsSync() ||
           pidFile.readAsStringSync().trim().isEmpty) {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -479,7 +585,7 @@ wait \$CHILD
           .timeout(const Duration(seconds: 10));
       expect(out.failure, ProcessFetchRunner.failureTerminal);
       expect(
-        File('${scripts.path}/home/search.command').existsSync(),
+        File('${scripts.path}/home/terminal.command').existsSync(),
         isFalse,
         reason: 'withdrawn: a terminal that wakes later runs nothing',
       );
@@ -496,12 +602,15 @@ wait \$CHILD
       final out = await run.timeout(const Duration(seconds: 5));
       expect(out.cancelled, isTrue);
       expect(out.failure, isNull);
-      expect(File('${scripts.path}/home/search.command').existsSync(), isFalse);
+      expect(
+        File('${scripts.path}/home/terminal.command').existsSync(),
+        isFalse,
+      );
     });
 
     test('a previous run\'s exit code is not read as this run\'s', () async {
       final home = Directory('${scripts.path}/home')..createSync();
-      File('${home.path}/search.exit').writeAsStringSync('7\n');
+      File('${home.path}/terminal.exit').writeAsStringSync('7\n');
       final s = await script('exit 0');
       final out = await terminal
           .run(search(s), onEvent: (_) {})
@@ -510,10 +619,10 @@ wait \$CHILD
     });
   });
 
-  group('searchWrapperScript', () {
+  group('terminalWrapperScript', () {
     test('quotes every word; a quote in a path cannot end the word', () {
       expect(shQuote("it's"), "'it'\\''s'");
-      final w = searchWrapperScript(
+      final w = terminalWrapperScript(
         exe: '/usr/bin/sandbox-exec',
         args: const [
           '-p',
@@ -523,8 +632,8 @@ wait \$CHILD
         ],
         workingDirectory: "/s/My Scripts",
         environment: const {'ANILOCAL_MODE': 'search', 'HOME': '/h h'},
-        pidPath: '/h h/search.pid',
-        exitPath: '/h h/search.exit',
+        pidPath: '/h h/terminal.pid',
+        exitPath: '/h h/terminal.exit',
       );
       expect(w, startsWith('#!/bin/sh\n'));
       expect(w, contains("cd '/s/My Scripts' || finish 126"));
@@ -537,11 +646,30 @@ wait \$CHILD
           "'/s/it'\\''s.sh' '/f.json'",
         ),
       );
-      expect(w, contains("> '/h h/search.pid'"));
-      expect(w, contains("mv -f '/h h/search.exit.tmp' '/h h/search.exit'"));
+      expect(w, contains("> '/h h/terminal.pid'"));
+      expect(
+        w,
+        contains("mv -f '/h h/terminal.exit.tmp' '/h h/terminal.exit'"),
+      );
       // The wrapper outlives a closed window or Ctrl-C long enough to record
       // how the script ended.
       expect(w, contains("trap ':' HUP INT TERM"));
+      // The window: held for Return only on a failure and only on a real
+      // terminal; Terminal.app's is then closed by its own tty.
+      expect(w, contains(r'if [ "$1" != 0 ] && [ "$1" != 143 ] && [ -t 0 ]'));
+      expect(w, contains('Press Return to close this window.'));
+      expect(w, contains(r'[ "$TERM_PROGRAM" = Apple_Terminal ]'));
+      expect(
+        w,
+        contains(
+          r'close (every window whose tty of selected tab is '
+          r'\"$ANILOCAL_TTY\")',
+        ),
+      );
+      // …once the terminal's own shell has gone, never on a fixed delay.
+      expect(w, contains(r'ANILOCAL_SHELL=$PPID'));
+      expect(w, contains(r'while kill -0 "$ANILOCAL_SHELL" 2>/dev/null'));
+      expect(w, contains('exit 0'));
       expect(w.trimRight(), endsWith(r'finish $?'));
     });
   });

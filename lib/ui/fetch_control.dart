@@ -18,7 +18,23 @@ import '../domain/models/fetch_state.dart';
 /// refuse each other: [start] throws [FetchBlockedByScan] while a scan runs,
 /// and the library's scan waits while this runs.
 class FetchControl {
-  FetchControl({this.runner, required this.scanning});
+  FetchControl({
+    this.runner,
+    required this.scanning,
+    this.clock = DateTime.now,
+  });
+
+  /// The time source: a test steps it past [doubleClickGuard].
+  final DateTime Function() clock;
+
+  /// How long after a fetch starts a press on the button that started it is
+  /// taken for the tail of a double-click rather than a Cancel.
+  ///
+  /// ASSUMPTION: a double-click's second press lands within half a second
+  /// (the OS default is at or under that), and nobody means to cancel a
+  /// script that has run for less. The Fetch button turns into its own
+  /// Cancel in place, so without this a double-click starts and kills.
+  static const Duration doubleClickGuard = Duration(milliseconds: 500);
 
   /// Null when this build has no runner (tests): Fetch is never ready.
   final FetchRunner? runner;
@@ -69,7 +85,7 @@ class FetchControl {
     if (scanning.value) throw const FetchBlockedByScan();
     if (state.value is! FetchIdle) throw const FetchAlreadyRunning();
     final cancellation = _cancellation = FetchCancellation();
-    state.value = FetchSearching(startedAt: DateTime.now());
+    state.value = FetchSearching(startedAt: clock());
     fetching.value = true;
     try {
       final outcome = await r.run(
@@ -110,7 +126,7 @@ class FetchControl {
     state.value = FetchRunning(
       seriesId: series.seriesId,
       episode: episode,
-      startedAt: DateTime.now(),
+      startedAt: clock(),
       dryRun: request.dryRun,
     );
     fetching.value = true;
@@ -178,14 +194,27 @@ class FetchControl {
     await runner?.terminate();
   }
 
-  /// The Script tab's Cancel for the live search, or null when there is
-  /// nothing to cancel or Cancel was already pressed (the tab is then
-  /// spent). A tear-off of this object, so a header spec carrying it
-  /// compares equal from one build to the next.
-  VoidCallback? get cancelSearch => switch (state.value) {
-    FetchSearching(cancelling: false) => cancel,
+  /// Cancel as a BUTTON offers it — the header's Cancel tab, the card's
+  /// strip, the show page's button — or null when there is nothing to cancel
+  /// or Cancel was already pressed (the button is then spent). A tear-off of
+  /// this object, so a header spec carrying it compares equal from one build
+  /// to the next.
+  VoidCallback? get cancelPressed => switch (state.value) {
+    FetchRunning(cancelling: false) ||
+    FetchSearching(cancelling: false) => _cancelUnlessDoubleClick,
     _ => null,
   };
+
+  void _cancelUnlessDoubleClick() {
+    final startedAt = switch (state.value) {
+      FetchRunning(:final startedAt) => startedAt,
+      FetchSearching(:final startedAt) => startedAt,
+      FetchIdle() => null,
+    };
+    if (startedAt == null) return;
+    if (clock().difference(startedAt) < doubleClickGuard) return;
+    cancel();
+  }
 
   void markArrived(int seriesId, int episode) {
     final next = {

@@ -282,8 +282,7 @@ class _TheaterScreenState extends State<TheaterScreen> with HeaderPublisher {
           ? widget.services.scan.stop
           : null,
       onSearch: widget.services.fetch.searchReady.value ? _search : null,
-      searching: widget.services.fetch.searching,
-      onCancelSearch: widget.services.fetch.cancelSearch,
+      onCancelFetch: widget.services.fetch.cancelPressed,
     ),
   );
 

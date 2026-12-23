@@ -263,6 +263,8 @@ class _ScriptsPanelState extends State<ScriptsPanel> {
           dryRun: true,
           fenceRules: f.allowList,
           fenceEnabled: f.fenceEnabled,
+          // The same road a real fetch takes, or the test proves nothing.
+          terminal: (await runner.inspectScript(path)).terminal,
         );
         final outcome = await control.start(request, seriesTitle: 'Test Show');
         if (!mounted) return;

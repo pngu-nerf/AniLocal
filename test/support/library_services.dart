@@ -33,6 +33,7 @@ LibraryServices testLibraryServices(
   ValueNotifier<List<String>>? denied,
   String? Function(String)? categoryLabelOf,
   FakeFetchRunner? fetchRunner,
+  DateTime Function() fetchClock = DateTime.now,
   FetchActions? fetchActions,
   SettingsRepository settings = const FakeSettings(),
 }) {
@@ -42,7 +43,11 @@ LibraryServices testLibraryServices(
   final scan = ScanControl();
   // A fetch control with a FAKE runner when the test supplies one, else none
   // (Fetch is never ready — the shape most screen tests want).
-  final fetch = FetchControl(runner: fetchRunner, scanning: scan.scanning);
+  final fetch = FetchControl(
+    runner: fetchRunner,
+    scanning: scan.scanning,
+    clock: fetchClock,
+  );
   return LibraryServices(
     repository: repo,
     fixMatch: const FakeFixMatch(),

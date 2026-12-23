@@ -27,7 +27,7 @@ This page is the whole of what your script is told and what AniLocal expects bac
   per episode, rescanning between runs. The one exception is **search mode** (below),
   which your script must opt into.
 
-## What your script receives
+## What your script receives :)
 
 ### `facts.json` — the facts, as the first argument
 
@@ -110,6 +110,10 @@ report — never into AniLocal's log.
 
 ### Cancel
 
+Cancel is offered wherever the fetch shows: the header's **Cancel** tab (every page), the
+card's strip and the show page's button (press the Fetching button again), and Settings ›
+Scripts.
+
 Cancel sends `SIGTERM`, then `SIGKILL` five seconds later. Trap `TERM` to clean up a
 partial file. Your script's own children (`scp`, `rsync`) are not signalled by
 AniLocal — `exec` the transfer, or forward the signal in your trap.
@@ -135,14 +139,21 @@ What is different in a search-mode run:
 
 - **`facts.json`** has `"mode": "search"`, `"show": null`, `"episode": null`,
   `"showDirectory": null` and an empty `filesPresent`. `destination` and `scriptHome`
-  are as always. Branch on `mode` first.
+  are as always, and `reportFile` (null in a silent run) names the file described
+  below. Branch on `mode` first.
 - **Environment:** `ANILOCAL_MODE=search`; no `ANILOCAL_EPISODE`, no ids. The rest of
   the environment is your terminal's login environment, not AniLocal's — so your usual
   `PATH` applies.
 - **A terminal, and a keyboard.** Standard input, output and error are the terminal
-  window. Read from the keyboard; print whatever you like. The `anilocal:` status lines
-  are not read in this mode (your output is on screen already) and nothing you print is
-  kept for the report.
+  window. Read from the keyboard; print whatever you like. Nothing you print reaches
+  AniLocal — it is on screen already.
+- **Your closing words go in a file.** Whatever you write to the file named by
+  `reportFile` in the facts (also `ANILOCAL_REPORT_FILE`; it is in your script's home,
+  which you can write) is shown in the report when the run ends — what you fetched,
+  what you could not find, what to do next. It is read the way standard output is in an
+  ordinary run: `anilocal: file <path>` and `anilocal: log <path>` lines are understood,
+  everything else is shown as text, the last 60 lines. AniLocal empties it before each
+  run; write it before you exit.
 - **Any number of files.** Write each one completely, then rename it into place, as
   always. Name the folder after the show and give each file its title and episode
   (`<Title> - NN.mkv`): AniLocal identifies what arrived by name, at the next scan.
@@ -153,10 +164,37 @@ What is different in a search-mode run:
   tab, which reads **Cancel** while the terminal is open (`SIGTERM` to your script and
   its children, `SIGKILL` five seconds later). Then AniLocal lists what arrived and
   offers a scan, as after any fetch.
+- **The window afterwards.** After exit 0, or a Cancel from AniLocal, the window closes
+  by itself. After any other exit code it stays, says so, and closes when Return is
+  pressed — so an error can be read. Do not count on the window to say goodbye: that is
+  what the report file is for. (Terminal and iTerm2; another terminal is left as it
+  behaves.)
 
-AniLocal opens the window by handing a small wrapper file (`search.command`, in your
+AniLocal opens the window by handing a small wrapper file (`terminal.command`, in your
 script's home) to whichever app opens `.command` files — Terminal, unless you chose
 another in Finder (Get Info › Open with › Change All). macOS only for now.
+
+## Ordinary fetches in a terminal too
+
+A per-episode fetch normally runs silently: no window, standard input closed. If your
+script may need you — a prompt, a link to click, a password — add one header line:
+
+```sh
+#!/bin/sh
+# anilocal: terminal
+```
+
+Every per-episode fetch (and the Test run) then opens a terminal window, exactly as
+search mode does, and everything in "Search mode" about the terminal applies: the
+keyboard, the terminal's own environment, the fence, Cancel, the window closing by
+itself, and **`reportFile`** — which is then set for these runs too, and is the only way
+your words reach the report. What you give up is the live part: `anilocal: status` and
+`anilocal: progress` lines are not read while a terminal run is going (the card says
+"Fetching…" and nothing more), because your output is in the window, not in a pipe.
+
+The facts are the ordinary ones — `"mode": "episode"`, the show, the episode — and it is
+still one episode per run. The two lines are independent: a script may declare
+`terminal`, `mode search`, both, or neither.
 
 ## Declaring what you need (shown at approval)
 
@@ -171,8 +209,8 @@ approval the way an app shows the permissions it requests:
 ```
 
 Only the first 60 lines are read, only `# anilocal: read <path>`,
-`# anilocal: write <path>` and `# anilocal: mode search`, and reading stops at the first
-line that is code. These are
+`# anilocal: write <path>`, `# anilocal: mode search` and `# anilocal: terminal`, and
+reading stops at the first line that is code. These are
 requests: the fence enforces the list the user approved, whatever the script says.
 
 ## The fence: what it is and is not

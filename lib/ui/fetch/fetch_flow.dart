@@ -39,8 +39,7 @@ Future<void> fetchEpisode(
   final fetch = services.fetch;
   final ready = await _approvedScript(context, services);
   if (ready == null) return;
-  final (:runner, :settings, :path, :approved, :destination, manifest: _) =
-      ready;
+  final (:runner, :settings, :path, :approved, :destination, :manifest) = ready;
 
   final episodes = await services.repository.episodesFor(series.seriesId);
   // Every copy of every episode: the active file and each source's file.
@@ -60,6 +59,9 @@ Future<void> fetchEpisode(
     filesPresent: files,
     fenceRules: settings.allowList,
     fenceEnabled: settings.fenceEnabled,
+    // Read from the file as it is NOW (the pin was just re-verified), so
+    // nothing about it needs remembering.
+    terminal: manifest.terminal,
   );
 
   if (!context.mounted) return;
@@ -111,7 +113,7 @@ Future<void> searchWithScript(
   final ready = await _approvedScript(context, services);
   if (ready == null) return;
   final (:runner, :settings, :path, :approved, :destination, :manifest) = ready;
-  if (!manifest.searchMode || !runner.supportsSearch) {
+  if (!manifest.searchMode || !runner.supportsTerminal) {
     // The tab read `searchReady` at the library's last reload; this is the
     // check that counts.
     fetch.searchReady.value = false;

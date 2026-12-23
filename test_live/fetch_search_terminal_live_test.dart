@@ -19,7 +19,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// inside the fence, and that the wrapper is a process-group leader.
 ///
 /// Lives OUTSIDE `test/` — it OPENS TERMINAL WINDOWS on the machine it runs
-/// on (two; close them afterwards). Run it deliberately on a Mac:
+/// on. Two close by themselves; the one whose script exits 5 waits for
+/// Return (that is the rule it proves) — press it, or close the window. Run it deliberately on a Mac:
 ///
 ///   flutter test test_live/fetch_search_terminal_live_test.dart
 void main() {
@@ -84,17 +85,53 @@ exit 5
     expect(read('outside'), 'refused', reason: 'fenced in the terminal too');
   }, timeout: const Timeout(Duration(seconds: 90)));
 
+  /// Whether any Terminal.app window is still on [tty].
+  Future<bool> terminalWindowOn(String tty) async {
+    final r = await Process.run('/usr/bin/osascript', [
+      '-e',
+      'tell application "Terminal" to count '
+          '(every window whose tty of selected tab is "$tty")',
+    ]);
+    return (int.tryParse('${r.stdout}'.trim()) ?? 0) > 0;
+  }
+
+  test('a run that ends well closes its own Terminal window, and its closing '
+      'words come back through the report file', () async {
+    final s = await script('''
+tty > "${scripts.path}/home/tty"
+echo "\$TERM_PROGRAM" > "${scripts.path}/home/term"
+echo "Fetched nothing; this was a live test." > "\$ANILOCAL_REPORT_FILE"
+echo "AniLocal live test: this window closes by itself."
+exit 0
+''');
+    final out = await runner
+        .run(search(s), onEvent: (_) {})
+        .timeout(const Duration(seconds: 60));
+    expect(out.exitCode, 0);
+    expect(out.stdoutTail, ['Fetched nothing; this was a live test.']);
+    final term = File('${scripts.path}/home/term').readAsStringSync().trim();
+    final tty = File('${scripts.path}/home/tty').readAsStringSync().trim();
+    if (term != 'Apple_Terminal') {
+      markTestSkipped('.command opens in $term here, not Terminal.app');
+      return;
+    }
+    // The closer waits a second after the shell has exited.
+    await Future<void>.delayed(const Duration(seconds: 4));
+    expect(await terminalWindowOn(tty), isFalse);
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
   test(
     'Cancel signals the terminal session: a bare `sleep` dies with it',
     () async {
       // No trap and no `wait`: only a signal delivered to the script's own
       // process (the group) can end this before the 120 s are up.
       final s = await script(
+        'tty > "${scripts.path}/home/tty"; '
         'echo "AniLocal live test: cancelling…"; sleep 120',
       );
       final cancel = FetchCancellation();
       final run = runner.run(search(s), onEvent: (_) {}, cancellation: cancel);
-      final pid = File('${scripts.path}/home/search.pid');
+      final pid = File('${scripts.path}/home/terminal.pid');
       while (!pid.existsSync()) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
@@ -104,7 +141,12 @@ exit 5
       final out = await run.timeout(const Duration(seconds: 30));
       expect(out.cancelled, isTrue);
       expect(clock.elapsed, lessThan(const Duration(seconds: 10)));
-      expect(out.exitCode, isNot(0));
+      // 143 is the WRAPPER's record of how the script died: it survived the
+      // group signal itself. (-1 would mean it went down with the script.)
+      expect(out.exitCode, 143);
+      final tty = File('${scripts.path}/home/tty').readAsStringSync().trim();
+      await Future<void>.delayed(const Duration(seconds: 4));
+      expect(await terminalWindowOn(tty), isFalse, reason: 'cancelled: closes');
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );

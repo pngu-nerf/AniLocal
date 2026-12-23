@@ -84,6 +84,32 @@ set -e
     });
   });
 
+  group('parseScriptTerminal', () {
+    test(
+      '"# anilocal: terminal" in the header; independent of search mode',
+      () {
+        const text = '#!/bin/sh\n# anilocal: terminal\nexit 0\n';
+        expect(parseScriptTerminal(text), isTrue);
+        expect(parseScriptSearchMode(text), isFalse);
+        expect(
+          parseScriptTerminal('#!/bin/sh\n# anilocal: mode search\n'),
+          isFalse,
+        );
+        expect(parseScriptTerminal('#!/bin/sh\nexit 0\n'), isFalse);
+        expect(
+          parseScriptTerminal('#!/bin/sh\n# anilocal: terminal please\n'),
+          isFalse,
+          reason: 'the line is exact',
+        );
+        expect(
+          parseScriptTerminal('#!/bin/sh\nexit 0\n# anilocal: terminal\n'),
+          isFalse,
+          reason: 'below the first code line',
+        );
+      },
+    );
+  });
+
   group('defaultAllowList', () {
     test('destination and script home rw, other folders and ~/.ssh read', () {
       final rules = defaultAllowList(

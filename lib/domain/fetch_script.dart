@@ -26,49 +26,50 @@ final RegExp _declaration = RegExp(
   r'^#\s*anilocal:\s*(read|write)\s+(.+?)\s*$',
 );
 
-/// The declarations in a script's header: comment lines of the form
-/// `# anilocal: read <path>` or `# anilocal: write <path>`, read from the top
-/// until the first line that is neither a comment nor blank, capped at
-/// [kScriptHeaderMaxLines]. Nothing else in the file is ever interpreted.
-List<ScriptPermission> parseScriptPermissions(String text) {
-  final out = <ScriptPermission>[];
+/// The comment lines of a script's header: from the top until the first line
+/// that is neither a comment nor blank, capped at [kScriptHeaderMaxLines].
+/// The ONE walk every declaration is read from; nothing else in the file is
+/// ever interpreted.
+Iterable<String> scriptHeaderLines(String text) sync* {
   var n = 0;
   for (final raw in text.split('\n')) {
     if (++n > kScriptHeaderMaxLines) break;
     final line = raw.trimRight();
     if (line.isEmpty) continue;
     if (!line.startsWith('#')) break;
-    final m = _declaration.firstMatch(line);
-    if (m == null) continue;
-    out.add(
+    yield line;
+  }
+}
+
+/// The folder declarations in a script's header: comment lines of the form
+/// `# anilocal: read <path>` or `# anilocal: write <path>`.
+List<ScriptPermission> parseScriptPermissions(String text) => [
+  for (final line in scriptHeaderLines(text))
+    if (_declaration.firstMatch(line) case final m?)
       ScriptPermission(
         access: m.group(1) == 'write' ? ScriptAccess.write : ScriptAccess.read,
         path: m.group(2)!,
       ),
-    );
-  }
-  return out;
-}
+];
 
 final RegExp _modeDeclaration = RegExp(r'^#\s*anilocal:\s*mode\s+search\s*$');
+final RegExp _terminalDeclaration = RegExp(r'^#\s*anilocal:\s*terminal\s*$');
 
 /// Whether a script's header declares `# anilocal: mode search` — that it
 /// understands being run with NO show and NO episode, in a terminal, to find
-/// something itself (`docs/fetch-script.md`, "Search mode"). Read from the
-/// same header lines as [parseScriptPermissions], under the same cap. A
-/// script that does not say so is never run that way: the facts it would get
-/// carry nulls an API-1 script was never promised.
-bool parseScriptSearchMode(String text) {
-  var n = 0;
-  for (final raw in text.split('\n')) {
-    if (++n > kScriptHeaderMaxLines) break;
-    final line = raw.trimRight();
-    if (line.isEmpty) continue;
-    if (!line.startsWith('#')) break;
-    if (_modeDeclaration.hasMatch(line)) return true;
-  }
-  return false;
-}
+/// something itself (`docs/fetch-script.md`, "Search mode"). A script that
+/// does not say so is never run that way: the facts it would get carry nulls
+/// an API-1 script was never promised.
+bool parseScriptSearchMode(String text) =>
+    scriptHeaderLines(text).any(_modeDeclaration.hasMatch);
+
+/// Whether a script's header declares `# anilocal: terminal` — that its
+/// ordinary per-episode runs (and its Test run) should happen in a terminal
+/// window too, because it may need the keyboard. Such a run gives up the
+/// live status line and the output tail (its output is the terminal's) for
+/// the report file; a script that does not ask keeps the silent run.
+bool parseScriptTerminal(String text) =>
+    scriptHeaderLines(text).any(_terminalDeclaration.hasMatch);
 
 /// What the app learned about a script file when it was chosen or is about
 /// to run: its pinned hash, its text (shown read-only at approval), what it
@@ -81,6 +82,7 @@ class ScriptManifest extends Equatable {
     required this.permissions,
     required this.isExecutable,
     this.searchMode = false,
+    this.terminal = false,
   });
 
   final String path;
@@ -92,6 +94,9 @@ class ScriptManifest extends Equatable {
   /// The header declares `# anilocal: mode search` ([parseScriptSearchMode]).
   final bool searchMode;
 
+  /// The header declares `# anilocal: terminal` ([parseScriptTerminal]).
+  final bool terminal;
+
   @override
   List<Object?> get props => [
     path,
@@ -100,6 +105,7 @@ class ScriptManifest extends Equatable {
     permissions,
     isExecutable,
     searchMode,
+    terminal,
   ];
 }
 

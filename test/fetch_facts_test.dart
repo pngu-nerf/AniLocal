@@ -34,6 +34,12 @@ void main() {
     final json = fetchFactsJson(request);
     expect(json['api'], kFetchApiVersion);
     expect(json['mode'], 'episode');
+    expect(json.containsKey('reportFile'), isTrue);
+    expect(json['reportFile'], isNull, reason: 'stdout is read instead');
+    expect(
+      fetchEnvironment(request).containsKey('ANILOCAL_REPORT_FILE'),
+      isFalse,
+    );
     expect(json['episode'], 4);
     expect(json['dryRun'], isFalse);
     final show = json['show'] as Map;
@@ -126,5 +132,30 @@ void main() {
     expect(env.containsKey('ANILOCAL_EPISODE'), isFalse);
     expect(env.keys.where((k) => k.startsWith('ANILOCAL_ID_')), isEmpty);
     expect(env['HOME'], '/Users/me/scripts/ab12');
+    // The way back: a search-mode script's output is the terminal's.
+    expect(json['reportFile'], '/Users/me/scripts/ab12/terminal-report.txt');
+    expect(env['ANILOCAL_REPORT_FILE'], json['reportFile']);
   });
+
+  test(
+    'an episode run in a terminal: the same facts, plus the report file',
+    () {
+      const inTerminal = FetchRequest(
+        series: series,
+        episode: 4,
+        destination: '/Volumes/Local/anime',
+        scriptPath: '/Users/me/fetch.sh',
+        scriptHome: '/Users/me/scripts/ab12',
+        terminal: true,
+      );
+      final json = fetchFactsJson(inTerminal);
+      expect(json['mode'], 'episode');
+      expect(json['episode'], 4);
+      expect(json['show'], isNotNull);
+      expect(json['reportFile'], '/Users/me/scripts/ab12/terminal-report.txt');
+      final env = fetchEnvironment(inTerminal);
+      expect(env['ANILOCAL_EPISODE'], '4');
+      expect(env['ANILOCAL_REPORT_FILE'], json['reportFile']);
+    },
+  );
 }

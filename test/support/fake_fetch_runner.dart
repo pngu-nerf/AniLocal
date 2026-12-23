@@ -15,11 +15,11 @@ class FakeFetchRunner implements FetchRunner {
   FakeFetchRunner({
     this.manifests = const {},
     this.home = '/tmp/scripts',
-    this.supportsSearch = true,
+    this.supportsTerminal = true,
   });
 
   @override
-  final bool supportsSearch;
+  final bool supportsTerminal;
 
   /// What `inspectScript` returns per path; a path not here throws like a
   /// missing file would.

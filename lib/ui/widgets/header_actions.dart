@@ -8,8 +8,8 @@ import '../theme/xp_tokens.dart';
 import '../theme/xp_widgets.dart';
 
 /// The app actions at the TOP-RIGHT of the title bar, as labelled tabs (icon +
-/// title) that hang to the bar's bottom edge — Script (only when [onSearch]
-/// is set), Scan, Unmatched (only when [unmatchedCount] > 0), Settings.
+/// title) that hang to the bar's bottom edge — Cancel (only while a fetch
+/// runs) or Script (only when [onSearch] is set), Scan, Unmatched (only when [unmatchedCount] > 0), Settings.
 /// Sources is deliberately NOT here: it is a settings category now, reached through ⚙ like every other setting, so the
 /// header keeps ONE door into configuration rather than two. Shared by EVERY
 /// screen with the header (home + detail + theater) so the header looks
@@ -23,8 +23,7 @@ class HeaderActionsBar extends StatelessWidget {
     this.canScan = true,
     this.fetching = false,
     this.onSearch,
-    this.searching = false,
-    this.onCancelSearch,
+    this.onCancelFetch,
     required this.unmatchedCount,
     required this.onUnmatched,
     required this.onScan,
@@ -45,10 +44,9 @@ class HeaderActionsBar extends StatelessWidget {
   /// See `AppActions.fetching`: the spinner shows and Scan waits.
   final bool fetching;
 
-  /// See `AppActions.onSearch` / `searching` / `onCancelSearch`.
+  /// See `AppActions.onSearch` / `onCancelFetch`.
   final Future<void> Function()? onSearch;
-  final bool searching;
-  final VoidCallback? onCancelSearch;
+  final VoidCallback? onCancelFetch;
   final int unmatchedCount;
   final VoidCallback onUnmatched;
   final Future<void> Function() onScan;
@@ -82,26 +80,27 @@ class HeaderActionsBar extends StatelessWidget {
         ],
         // "Script": the user's Fetch script in SEARCH mode, in a terminal —
         // the way to get a show the library has none of. Left of Scan, since
-        // a scan is what follows it. While its terminal is open the same tab
-        // is CANCEL, as Scan becomes Stop. Absent without a script that
-        // declared the mode.
-        if (searching)
+        // a scan is what follows it. Absent without a script that declared
+        // the mode. While ANY fetch runs — a search, an episode, a Test run —
+        // this slot is CANCEL instead, as Scan becomes Stop: the header is on
+        // every page, so a running script can be stopped from every page.
+        if (fetching)
           XpTitleTab(
             icon: Icons.stop_circle_outlined,
-            label: onCancelSearch == null ? 'Cancelling…' : 'Cancel',
-            tooltip: 'Stop the script running in the terminal window',
+            label: onCancelFetch == null ? 'Cancelling…' : 'Cancel',
+            tooltip: 'Stop the running Fetch script',
             showLabel: showLabel,
-            onPressed: onCancelSearch,
+            onPressed: onCancelFetch,
           )
         else if (onSearch != null)
           XpTitleTab(
             icon: Icons.terminal,
             label: 'Script',
             tooltip:
-                waitTooltipFor(scanning: scanning, fetching: fetching) ??
+                waitTooltipFor(scanning: scanning, fetching: false) ??
                 'Run your Fetch script in search mode (opens a terminal)',
             showLabel: showLabel,
-            onPressed: scanning || fetching ? null : onSearch,
+            onPressed: scanning ? null : onSearch,
           ),
         // "Scan": it walks the library folders. "Refresh metadata", in
         // Settings, is the OTHER operation (network only, no files) — the two

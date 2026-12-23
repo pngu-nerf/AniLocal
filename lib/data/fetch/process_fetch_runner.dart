@@ -81,7 +81,26 @@ String shQuote(String s) => "'${s.replaceAll("'", r"'\''")}'";
 /// only when its foreground command returns, so the wrapper outlives a
 /// closed window or a Ctrl-C just long enough to record how the script
 /// ended — its real exit code, not one the wrapper made up.
-String searchWrapperScript({
+///
+/// THE WINDOW afterwards. A run that ended well (exit 0) or was cancelled
+/// from the app (143, the TERM it sent) leaves nothing to read, so the
+/// window goes at once. Any other ending stays on screen until Return is
+/// pressed — the error is the one thing worth reading — and then goes too.
+/// "Goes" is per terminal, which is why `TERM_PROGRAM` is read: iTerm2
+/// closes a finished session by itself (measured); Terminal.app keeps
+/// "[Process completed]" open by default, so there the wrapper leaves a
+/// one-line AppleScript behind that closes the window on ITS tty once the
+/// terminal's shell (this file's parent) has exited. It WAITS for that
+/// exit rather than sleeping a fixed second: the shell saves its session
+/// history on the way out, and a `close` that arrives while it is still
+/// running makes Terminal ask "terminate running processes?" — seen
+/// intermittently with the fixed delay. Measured on macOS 27: run from inside
+/// Terminal it needs no Automation consent and raises no "terminate running
+/// processes?" sheet. It must ignore HUP — the kernel hangs up the whole
+/// foreground group when the session leader exits — and the wrapper must
+/// itself exit 0, whatever the script did. Any other terminal is left as
+/// it is.
+String terminalWrapperScript({
   required String exe,
   required List<String> args,
   required String workingDirectory,
@@ -94,15 +113,36 @@ String searchWrapperScript({
     ..writeln('#!/bin/sh')
     ..writeln('# Written by AniLocal for ONE search-mode run of your Fetch')
     ..writeln('# script. Rewritten every time; deleting it is harmless.')
+    ..writeln(r'ANILOCAL_TTY=$(tty 2>/dev/null) || ANILOCAL_TTY=')
+    // The terminal's own shell, which runs this file and then exits.
+    ..writeln(r'ANILOCAL_SHELL=$PPID')
     ..writeln('finish() {')
     ..writeln(
       "  printf '%s\\n' \"\$1\" > $tmp && mv -f $tmp ${shQuote(exitPath)}",
     )
+    // Not a clean end and not the app's own Cancel: hold the window for the
+    // error. Only on a real terminal — with no tty there is nobody to press
+    // Return, and `read` would wait on a pipe for ever.
+    ..writeln(r'  if [ "$1" != 0 ] && [ "$1" != 143 ] && [ -t 0 ]; then')
     ..writeln(
-      "  printf '\\n[AniLocal] The script ended (exit %s). "
-      "You can close this window.\\n' \"\$1\"",
+      "    printf '\\n[AniLocal] The script ended (exit %s). "
+      "Press Return to close this window. ' \"\$1\"",
     )
-    ..writeln('  exit "\$1"')
+    ..writeln('    read -r _')
+    ..writeln('  fi')
+    ..writeln(
+      r'  if [ "$TERM_PROGRAM" = Apple_Terminal ] && [ -n "$ANILOCAL_TTY" ]; '
+      'then',
+    )
+    ..writeln(
+      r"""    ( trap '' HUP; n=0; while kill -0 "$ANILOCAL_SHELL" 2>/dev/null && [ "$n" -lt 100 ]; do sleep 0.2; n=$((n+1)); done; sleep 0.5; /usr/bin/osascript -e "tell application \"Terminal\" to close (every window whose tty of selected tab is \"$ANILOCAL_TTY\")" ) </dev/null >/dev/null 2>&1 &""",
+    )
+    ..writeln('  fi')
+    // ALWAYS 0: the script's code is in the exit file, which is all the app
+    // reads. Terminal.app refuses to close a window whose shell exited
+    // uncleanly — the AppleScript `close` reports success and the window
+    // stays (measured with 143) — so the wrapper itself always ends clean.
+    ..writeln('  exit 0')
     ..writeln('}')
     ..writeln("trap ':' HUP INT TERM")
     ..writeln("printf '%s\\n' \"\$\$\" > ${shQuote(pidPath)}")
@@ -135,7 +175,7 @@ String searchWrapperScript({
 ///
 /// A SEARCH-mode run ([FetchRequest.isSearch]) is the same command inside the
 /// same fence, but started by a terminal rather than by this process, so the
-/// user can type into it ([searchWrapperScript]). The app then has no pipes
+/// user can type into it ([terminalWrapperScript]). The app then has no pipes
 /// and no child: it watches two files the wrapper writes, checks the pid is
 /// still alive, and signals the process group to cancel. Assumed, and stated
 /// here because nothing enforces it: the terminal starts the wrapper within
@@ -192,13 +232,13 @@ class ProcessFetchRunner implements FetchRunner {
       'destination folder is not reachable';
   static const String failureStart = 'script could not be started';
   static const String failureTerminal = 'terminal did not start the script';
-  static const String failureSearchUnsupported =
-      'search mode is not available on this platform';
+  static const String failureTerminalUnsupported =
+      'a terminal run is not available on this platform';
 
   /// macOS only: the wrapper is a `.command` file and a POSIX shell. Linux
   /// has no one way to ask for "a terminal"; it arrives with that port.
   @override
-  bool get supportsSearch => _os == 'macos';
+  bool get supportsTerminal => _os == 'macos';
 
   @override
   Future<ScriptManifest> inspectScript(String path) async {
@@ -216,6 +256,7 @@ class ProcessFetchRunner implements FetchRunner {
       searchMode: parseScriptSearchMode(
         utf8.decode(bytes, allowMalformed: true),
       ),
+      terminal: parseScriptTerminal(utf8.decode(bytes, allowMalformed: true)),
     );
   }
 
@@ -247,8 +288,8 @@ class ProcessFetchRunner implements FetchRunner {
       );
     }
 
-    if (request.isSearch && !supportsSearch) {
-      return fail(failureSearchUnsupported);
+    if (request.terminal && !supportsTerminal) {
+      return fail(failureTerminalUnsupported);
     }
     final script = File(request.scriptPath);
     if (!await script.exists()) return fail(failureNotFound);
@@ -289,7 +330,7 @@ class ProcessFetchRunner implements FetchRunner {
       (exe, args) = fence.wrap(exe, args, rules);
     }
 
-    if (request.isSearch) {
+    if (request.terminal) {
       final session = await _runInTerminal(
         exe,
         args,
@@ -297,12 +338,15 @@ class ProcessFetchRunner implements FetchRunner {
         home: home,
         environment: fetchEnvironment(request),
         cancellation: cancellation,
+        reportFile: request.reportFile,
       );
       if (session == null) return fail(failureTerminal);
       final diff = await _arrivalsSince(before, request.destination);
+      final words = await _readReportFile(request.reportFile, onEvent);
       clock.stop();
       AppLog.info(
-        'Fetch: search exit ${session.exitCode} after '
+        'Fetch: ${request.isSearch ? 'search' : 'terminal'} exit '
+        '${session.exitCode} after '
         '${clock.elapsed.inSeconds}s'
         '${session.cancelled ? ' (cancelled)' : ''}',
       );
@@ -311,8 +355,11 @@ class ProcessFetchRunner implements FetchRunner {
         duration: clock.elapsed,
         exitCode: session.exitCode,
         cancelled: session.cancelled,
+        stdoutTail: words.lines,
+        tailsPartial: words.partial,
         arrived: diff.arrived,
         modified: diff.modified,
+        claimedFiles: words.claimed,
       );
     }
 
@@ -436,8 +483,54 @@ class ProcessFetchRunner implements FetchRunner {
     }
   }
 
+  /// How much of a report file is read: its END, like the tails.
+  static const int reportFileMaxBytes = 64 * 1024;
+
+  /// What a search-mode script left in its report file, read exactly as an
+  /// episode run's stdout is: protocol lines are parsed (and reach
+  /// [onEvent]), everything else is the bounded tail. UNTRUSTED text, never
+  /// logged. A missing file is simply nothing said.
+  static Future<({List<String> lines, bool partial, List<String> claimed})>
+  _readReportFile(String? path, void Function(FetchEvent event) onEvent) async {
+    const nothing = (lines: <String>[], partial: false, claimed: <String>[]);
+    if (path == null) return nothing;
+    try {
+      final file = File(path);
+      if (!await file.exists()) return nothing;
+      final length = await file.length();
+      final start = length > reportFileMaxBytes
+          ? length - reportFileMaxBytes
+          : 0;
+      final bytes = await file
+          .openRead(start)
+          .fold<List<int>>(<int>[], (all, chunk) => all..addAll(chunk));
+      final tail = BoundedTail();
+      final claimed = <String>[];
+      final lines = const LineSplitter().convert(
+        utf8.decode(bytes, allowMalformed: true),
+      );
+      // Cut mid-file: the first line is a fragment.
+      for (final line in start > 0 ? lines.skip(1) : lines) {
+        final event = parseProtocolLine(line);
+        if (event == null) {
+          tail.add(line);
+          continue;
+        }
+        if (event is FetchFileEvent) claimed.add(event.path);
+        onEvent(event);
+      }
+      return (
+        lines: tail.lines,
+        partial: start > 0 || tail.truncated,
+        claimed: claimed,
+      );
+    } on FileSystemException {
+      return nothing;
+    }
+  }
+
   /// Run [exe] in a terminal window and wait for it to end. Null when the
-  /// terminal never started it. See [searchWrapperScript] for the two files
+  /// terminal never started it. See [terminalWrapperScript] for the two files
   /// this watches.
   Future<({int exitCode, bool cancelled})?> _runInTerminal(
     String exe,
@@ -446,16 +539,21 @@ class ProcessFetchRunner implements FetchRunner {
     required Directory home,
     required Map<String, String> environment,
     required FetchCancellation? cancellation,
+    required String? reportFile,
   }) async {
-    final wrapper = File('${home.path}/search.command');
-    final pidFile = File('${home.path}/search.pid');
-    final exitFile = File('${home.path}/search.exit');
+    final wrapper = File('${home.path}/terminal.command');
+    final pidFile = File('${home.path}/terminal.pid');
+    final exitFile = File('${home.path}/terminal.exit');
     // A previous run's files would read as this run's.
-    for (final stale in [pidFile, exitFile]) {
+    for (final stale in [
+      pidFile,
+      exitFile,
+      if (reportFile != null) File(reportFile),
+    ]) {
       if (await stale.exists()) await stale.delete();
     }
     await wrapper.writeAsString(
-      searchWrapperScript(
+      terminalWrapperScript(
         exe: exe,
         args: args,
         workingDirectory: scriptDir,

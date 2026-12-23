@@ -105,8 +105,15 @@ void main() {
           progress: 40,
         ),
       ),
+      'Fetching Ep 4 · 40%',
+      reason: 'the percentage beats the status word: one short line',
+    );
+    expect(
+      fetchingTitle(
+        FetchRunning(seriesId: 1, episode: 4, startedAt: at, status: 'Copying'),
+      ),
       'Fetching Ep 4 · Copying',
-      reason: 'a status word beats a bare percentage',
+      reason: 'the status word, until the script reports a percentage',
     );
     expect(
       fetchingTitle(

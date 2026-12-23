@@ -12,6 +12,7 @@ import 'package:anilocal/domain/models/sync_summary.dart';
 import 'package:anilocal/domain/models/titles.dart';
 import 'package:anilocal/ui/fetch/fetch_flow.dart';
 import 'package:anilocal/ui/fetch/fetch_report_dialog.dart';
+import 'package:anilocal/ui/fetch_control.dart';
 import 'package:anilocal/ui/library/series_card.dart';
 import 'package:anilocal/ui/library_screen.dart';
 import 'package:anilocal/ui/library_services.dart';
@@ -83,6 +84,7 @@ class _Rig {
     List<Episode>? episodes,
     bool search = false,
     bool declaresSearch = true,
+    ScriptManifest? manifest,
   }) {
     repo = FakeLibraryRepository(
       series: const [_show],
@@ -91,7 +93,9 @@ class _Rig {
     );
     runner = FakeFetchRunner(
       manifests: {
-        _script: search && declaresSearch ? _searchManifest : _manifest,
+        _script:
+            manifest ??
+            (search && declaresSearch ? _searchManifest : _manifest),
       },
     );
     settings = RecorderSettings(
@@ -108,9 +112,17 @@ class _Rig {
     services = testLibraryServices(
       repo,
       fetchRunner: runner,
+      fetchClock: () => now,
       settings: settings,
     );
   }
+
+  /// The fetch control's clock, stepped by [pastDoubleClick].
+  DateTime now = DateTime(2026);
+
+  /// A press on a Cancel that sits where the Fetch button was counts only
+  /// once the double-click guard has passed.
+  void pastDoubleClick() => now = now.add(FetchControl.doubleClickGuard);
 
   late final FakeLibraryRepository repo;
   late final FakeFetchRunner runner;
@@ -204,6 +216,7 @@ void main() {
       final request = rig.runner.requests.single;
       expect(request.episode, 3);
       expect(request.series?.seriesId, 7);
+      expect(request.terminal, isFalse, reason: 'the script did not ask');
       expect(request.destination, '/lib');
       expect(request.scriptPath, _script);
       expect(request.showDirectory, '/lib/Dragon Ball');
@@ -235,6 +248,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(rig.scans, 1);
       expect(_strip('Fetch: Ep 3'), findsOneWidget);
+    });
+
+    testWidgets('a script that declares "# anilocal: terminal" is run in '
+        'one — for the same episode, with the same facts', (tester) async {
+      final rig = _Rig(
+        manifest: const ScriptManifest(
+          path: _script,
+          sha256: _hash,
+          text: '#!/bin/sh\n# anilocal: terminal\necho hi\n',
+          permissions: [],
+          isExecutable: true,
+          terminal: true,
+        ),
+      );
+      await _pump(tester, rig);
+      await tester.tap(_strip('Fetch: Ep 3'));
+      await tester.pumpAndSettle();
+      final request = rig.runner.requests.single;
+      expect(request.terminal, isTrue);
+      expect(request.isSearch, isFalse);
+      expect(request.episode, 3);
+      expect(request.series?.seriesId, 7);
     });
 
     testWidgets('"Scan and close" runs the scan', (tester) async {
@@ -410,6 +445,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(rig.scans, 1, reason: 'the queued scan ran when the fetch ended');
     });
+
+    testWidgets('pressing the card\'s strip again cancels — but not as the '
+        'second press of a double-click', (tester) async {
+      final rig = _Rig()..runner.gate = Completer<void>();
+      await _pump(tester, rig);
+      await tester.tap(_strip('Fetch: Ep 3'));
+      await tester.pump();
+      await tester.pump();
+      await tester.tap(_strip('Fetching…'));
+      await tester.pump();
+      expect(
+        rig.services.fetch.lastRun.value,
+        isNull,
+        reason: 'a double-click',
+      );
+      expect(_strip('Fetching…'), findsOneWidget);
+
+      rig.pastDoubleClick();
+      await tester.tap(_strip('Fetching…'));
+      await tester.pumpAndSettle();
+      expect(
+        rig.services.fetch.lastRun.value!.runs.single.outcome.cancelled,
+        isTrue,
+      );
+      expect(rig.services.fetching.value, isFalse);
+    });
+
+    testWidgets('the header carries Cancel for an episode fetch too, with no '
+        'search mode declared', (tester) async {
+      final rig = _Rig()..runner.gate = Completer<void>();
+      await _pump(tester, rig);
+      expect(find.byTooltip('Stop the running Fetch script'), findsNothing);
+      await tester.tap(_strip('Fetch: Ep 3'));
+      await tester.pump();
+      await tester.pump();
+      rig.pastDoubleClick();
+      await tester.tap(find.byTooltip('Stop the running Fetch script'));
+      await tester.pumpAndSettle();
+      expect(
+        rig.services.fetch.lastRun.value!.runs.single.outcome.cancelled,
+        isTrue,
+      );
+      expect(find.byTooltip('Stop the running Fetch script'), findsNothing);
+    });
   });
 
   group('the header\'s Script tab (search mode)', () {
@@ -467,11 +546,10 @@ void main() {
       expect(rig.services.fetch.searching, isTrue);
       expect(find.byTooltip(_searchTooltip), findsNothing);
       expect(find.byTooltip('Wait for the fetch to finish'), findsOneWidget);
-      final cancel = find.byTooltip(
-        'Stop the script running in the terminal window',
-      );
+      final cancel = find.byTooltip('Stop the running Fetch script');
       expect(cancel, findsOneWidget);
 
+      rig.pastDoubleClick();
       await tester.tap(cancel);
       await tester.pumpAndSettle();
       expect(rig.services.fetch.searching, isFalse);

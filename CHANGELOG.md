@@ -17,6 +17,14 @@ that answers nothing. `docs/runtime-walkthrough.md` is the human half.
   Jellyfin and Emby honour) is skipped by Scan with everything below it, so
   other media can share the drive without landing in Unmatched. Files
   already scanned from it leave the library at the next Scan.
+- **Fetch: cancel from anywhere, by pressing the button again.** While a
+  fetch runs the header carries a **Cancel** tab on every page (it used to
+  appear only for a search); the card's strip and the show page's button
+  wear a stop icon and a second press cancels. A press within half a second
+  of the start is taken for a double-click and ignored. The show page's
+  separate Cancel button is gone — the Fetch button is its own Cancel.
+- **Fetch: the header readout shows the percentage.** `Fetching Ep 4 · 40%`
+  once the script reports progress; its status word shows until then.
 - **Fetch: search mode, for a show you have none of.** A script whose header
   says `# anilocal: mode search` adds a **Script** tab to the header, left of
   Scan. Pressing it runs your script in a terminal window — inside the same
@@ -25,7 +33,15 @@ that answers nothing. `docs/runtime-walkthrough.md` is the human half.
   usual report lists what arrived and offers a scan. The facts say
   `"mode": "search"` with no show and no episode (`docs/fetch-script.md`).
   macOS only for now. The fence now lets a script control its terminal
-  (`stty`), which a prompt needs.
+  (`stty`), which a prompt needs. The script's closing words reach the report
+  through a file it is given (`reportFile`), and the terminal window closes
+  by itself when the run ends well or is cancelled — after an error it waits
+  for Return, so the error can be read.
+- **Fetch: `# anilocal: terminal`.** A script that may need you — a prompt,
+  a link to click — can ask for its ordinary per-episode fetches to open a
+  terminal window too, instead of running silently. Same fence, same report,
+  same window rule; the card shows "Fetching…" without live progress, since
+  the script's output is in the window.
 - **Fetch (slice 1 of 3): a script of your own fetches a missing episode.**
   Settings has an eighth tab, **Scripts**, right after Folders: choose a
   script, review its text and what its header asks for, approve it — it is

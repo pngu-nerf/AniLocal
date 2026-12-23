@@ -46,7 +46,9 @@ Future<bool> showScriptApproval(
             ),
           ),
           const SizedBox(height: 4),
-          if (manifest.permissions.isEmpty && !manifest.searchMode)
+          if (manifest.permissions.isEmpty &&
+              !manifest.searchMode &&
+              !manifest.terminal)
             const Text(
               'Nothing beyond the folders listed in Settings › Scripts.',
               style: TextStyle(color: Xp.textDim, fontSize: Xp.fontSizeBody),
@@ -61,6 +63,12 @@ Future<bool> showScriptApproval(
                   fontSize: Xp.fontSizeBody,
                 ),
               ),
+          if (manifest.terminal)
+            const Text(
+              '•  A terminal: every fetch opens a terminal window it can '
+              'ask you things in, instead of running silently.',
+              style: TextStyle(color: Xp.text, fontSize: Xp.fontSizeBody),
+            ),
           if (manifest.searchMode)
             const Text(
               '•  Search mode: the header gets a Script tab that runs it in '
